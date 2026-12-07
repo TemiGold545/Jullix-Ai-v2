@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090910">
+  <meta name="description" content="JULLIX AI — Everything AI. One Destination.">
+  <title>JULLIX AI</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#" aria-label="JULLIX AI home">
+        <span class="brand-mark">J</span><span>JULLIX<span class="brand-ai"> AI</span></span>
+      </a>
+      <button class="new-chat" id="newChat"><span>＋</span> New chat</button>
+      <p class="nav-label">WORKSPACE</p>
+      <nav class="tools" aria-label="AI tools">
+        <button class="tool active" data-tool="Chat"><span>✳</span> Chat <kbd>⌘ 1</kbd></button>
+        <button class="tool" data-tool="Writing"><span>✎</span> Writing</button>
+        <button class="tool" data-tool="Coding"><span>⌘</span> Coding</button>
+        <button class="tool" data-tool="Study"><span>▤</span> Study</button>
+        <button class="tool" data-tool="Documents"><span>▧</span> Documents</button>
+        <button class="tool" data-tool="Images"><span>▧</span> Images</button>
+        <button class="tool" data-tool="Voice"><span>◖</span> Voice</button>
+        <button class="tool" data-tool="Research"><span>⌕</span> Research</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="plan-card"><span class="plan-icon">✦</span><div><strong>Welcome to JULLIX</strong><small>Your AI workspace starts here.</small></div></div>
+        <div class="profile"><div class="avatar">J</div><div><strong>Guest user</strong><small>Local session</small></div><span class="more">···</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open menu">☰</button>
+        <div class="top-title"><span class="status-dot"></span><span id="currentTool">AI Chat</span><span class="model-tag">Preview</span></div>
+        <button class="icon-btn" id="installBtn" hidden>↓ Install app</button>
+      </header>
+
+      <section class="chat-area" id="chatArea">
+        <div class="welcome" id="welcome">
+          <div class="orb-wrap"><div class="orb"><span>J</span></div></div>
+          <p class="eyebrow">YOUR AI WORKSPACE</p>
+          <h1>One place for<br><span>everything AI.</span></h1>
+          <p class="welcome-copy">Meet JULLIX. Ask questions, explore ideas and bring your next big thing to life.</p>
+          <div class="suggestions">
+            <button class="suggestion" data-prompt="Help me brainstorm a creative project">✧ <span>Brainstorm ideas</span><b>↗</b></button>
+            <button class="suggestion" data-prompt="Explain a difficult topic in simple steps">▤ <span>Learn something</span><b>↗</b></button>
+            <button class="suggestion" data-prompt="Help me write a clear and engaging introduction">✎ <span>Write something</span><b>↗</b></button>
+            <button class="suggestion" data-prompt="Help me understand and fix this code">⌘ <span>Work with code</span><b>↗</b></button>
+          </div>
+        </div>
+        <div class="messages" id="messages" aria-live="polite"></div>
+      </section>
+
+      <footer class="composer-wrap">
+        <form class="composer" id="chatForm">
+          <textarea id="messageInput" rows="1" placeholder="Message JULLIX..." aria-label="Message JULLIX"></textarea>
+          <div class="composer-bottom">
+            <div class="composer-tools"><span class="sparkle">✦</span><span>JULLIX AI</span><span class="secure-label">Private session</span></div>
+            <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message">↑</button>
+          </div>
+        </form>
+        <p class="disclaimer">JULLIX can make mistakes. Check important information.</p>
+      </footer>
+    </main>
+  </div>
+  <div class="mobile-overlay" id="overlay"></div>
+  <script src="app.js"></script>
+</body>
+</html>
