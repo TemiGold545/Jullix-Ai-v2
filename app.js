@@ -1,4 +1,4 @@
-const API_BASE = "https://jullix-ai-v2.0.onrender.com";
+const API_BASE = "https://jullix-ai-v2-0.onrender.com";
 const form = document.getElementById("chatForm");
 const input = document.getElementById("messageInput");
 const messagesEl = document.getElementById("messages");
