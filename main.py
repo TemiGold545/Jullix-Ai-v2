@@ -9,14 +9,14 @@ from pydantic import BaseModel, Field
 app = FastAPI(title="JULLIX AI API", version="0.1.0")
 
 frontend_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:5500")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[frontend_origin],
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
 )
-
 class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=12000)
