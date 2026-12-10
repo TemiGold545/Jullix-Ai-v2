@@ -17,13 +17,65 @@ let history = [];
 let activeConversationId = null;
 let activeTool = "Chat";
 let deferredInstall = null;
-
-// Newly selected files.
 let selectedFiles = [];
-
-// Files already attached to the current conversation.
-// These are reused for follow-up questions during this session.
 let activeFiles = [];
+
+const ALLOWED_EXTENSIONS = [
+  "png", "jpg", "jpeg", "webp", "pdf", "docx", "txt"
+];
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILES = 5;
+
+
+// ==========================================
+// ERROR HANDLING
+// ==========================================
+
+function readableError(error) {
+  if (typeof error === "string") return error;
+
+  if (Array.isArray(error)) {
+    return error.map(item => {
+      if (typeof item === "string") return item;
+      return item?.msg || item?.message || JSON.stringify(item);
+    }).join("; ");
+  }
+
+  if (error && typeof error === "object") {
+    if (typeof error.message === "string") return error.message;
+    if (typeof error.detail === "string") return error.detail;
+
+    if (error.detail) return readableError(error.detail);
+
+    return JSON.stringify(error);
+  }
+
+  return "An unexpected error occurred.";
+}
+
+async function readResponse(response) {
+  const raw = await response.text();
+
+  let data = {};
+
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    data = { detail: raw || "The server returned an empty response." };
+  }
+
+  if (!response.ok) {
+    const detail = data.detail || data.message || data.error;
+
+    throw new Error(
+      readableError(detail) ||
+      `Server request failed (${response.status}).`
+    );
+  }
+
+  return data;
+}
 
 
 // ==========================================
@@ -86,9 +138,7 @@ function saveCurrentConversation() {
 
   conversation.updatedAt = Date.now();
 
-  conversations.sort(
-    (a, b) => b.updatedAt - a.updatedAt
-  );
+  conversations.sort((a, b) => b.updatedAt - a.updatedAt);
 
   try {
     localStorage.setItem(
@@ -96,7 +146,7 @@ function saveCurrentConversation() {
       JSON.stringify(conversations)
     );
   } catch (error) {
-    console.error("Could not save conversations:", error);
+    console.error("Conversation storage error:", error);
   }
 
   renderConversationList();
@@ -166,7 +216,7 @@ function openConversation(id) {
       }))
     : [];
 
-  // Previously uploaded binary files cannot be restored from localStorage.
+  // Uploaded files must be selected again after reopening a chat.
   activeFiles = [];
   clearSelectedFiles();
 
@@ -195,7 +245,7 @@ function deleteConversation(id) {
       JSON.stringify(conversations)
     );
   } catch (error) {
-    console.error("Could not update conversation storage:", error);
+    console.error("Conversation deletion error:", error);
   }
 
   if (activeConversationId === id) {
@@ -249,7 +299,7 @@ function setTool(tool) {
   if (tool !== "Chat") {
     addMessage(
       "assistant",
-      `${tool} is part of the JULLIX AI workspace roadmap. This tool is not connected yet. The first release is setting up the core chat experience.`
+      `${tool} is part of the JULLIX AI workspace roadmap. This tool is not connected yet.`
     );
   }
 }
@@ -310,7 +360,6 @@ function addMessage(role, content, pending = false) {
   avatar.textContent = role === "assistant" ? "J" : "Y";
 
   const bubble = document.createElement("div");
-
   bubble.className =
     "message-content" + (pending ? " pending" : "");
 
@@ -331,29 +380,18 @@ function addMessage(role, content, pending = false) {
 
 input.addEventListener("input", () => {
   input.style.height = "auto";
-
-  input.style.height =
-    Math.min(input.scrollHeight, 160) + "px";
+  input.style.height = Math.min(input.scrollHeight, 160) + "px";
 });
 
 
 // ==========================================
-// FILE UPLOAD AND PREVIEW
+// FILE UPLOAD
 // ==========================================
-
-const ALLOWED_EXTENSIONS = [
-  "png", "jpg", "jpeg", "webp",
-  "pdf", "docx", "txt"
-];
-
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-const MAX_FILES = 5;
 
 function renderSelectedFiles() {
   if (!attachmentPreview) return;
 
   attachmentPreview.replaceChildren();
-
   attachmentPreview.hidden = selectedFiles.length === 0;
 
   selectedFiles.forEach((file, index) => {
@@ -362,7 +400,6 @@ function renderSelectedFiles() {
 
     const info = document.createElement("span");
     info.className = "attachment-info";
-
     info.textContent =
       `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
 
@@ -385,25 +422,18 @@ function renderSelectedFiles() {
 function clearSelectedFiles() {
   selectedFiles = [];
 
-  if (fileInput) {
-    fileInput.value = "";
-  }
+  if (fileInput) fileInput.value = "";
 
   renderSelectedFiles();
 }
 
 if (fileInput) {
   fileInput.addEventListener("change", () => {
-    const incomingFiles = Array.from(fileInput.files || []);
-
-    for (const file of incomingFiles) {
-      const extension = file.name
-        .split(".")
-        .pop()
-        .toLowerCase();
+    for (const file of Array.from(fileInput.files || [])) {
+      const extension = file.name.split(".").pop().toLowerCase();
 
       if (!ALLOWED_EXTENSIONS.includes(extension)) {
-        alert(`JULLIX does not support this file type: ${file.name}`);
+        alert(`Unsupported file type: ${file.name}`);
         continue;
       }
 
@@ -412,24 +442,14 @@ if (fileInput) {
         continue;
       }
 
-      const alreadySelected =
-        selectedFiles.some(item =>
-          item.name === file.name &&
-          item.size === file.size
-        );
+      const duplicate = [...selectedFiles, ...activeFiles].some(
+        item => item.name === file.name && item.size === file.size
+      );
 
-      const alreadyActive =
-        activeFiles.some(item =>
-          item.name === file.name &&
-          item.size === file.size
-        );
+      if (duplicate) continue;
 
-      if (alreadySelected || alreadyActive) {
-        continue;
-      }
-
-      if (activeFiles.length + selectedFiles.length >= MAX_FILES) {
-        alert(`You can attach a maximum of ${MAX_FILES} files.`);
+      if (selectedFiles.length + activeFiles.length >= MAX_FILES) {
+        alert(`You can upload a maximum of ${MAX_FILES} files.`);
         break;
       }
 
@@ -437,15 +457,13 @@ if (fileInput) {
     }
 
     renderSelectedFiles();
-
-    // Allows selecting the same file again later.
     fileInput.value = "";
   });
 }
 
 
 // ==========================================
-// SEND MESSAGE AND FILES TO BACKEND
+// SEND MESSAGE
 // ==========================================
 
 form.addEventListener("submit", async event => {
@@ -459,22 +477,17 @@ form.addEventListener("submit", async event => {
     return;
   }
 
-  if (activeTool !== "Chat") {
-    setTool("Chat");
-  }
+  if (activeTool !== "Chat") setTool("Chat");
 
-  if (!text && (selectedFiles.length || activeFiles.length)) {
+  if (!text) {
     alert("Please type a question about your attached files.");
     return;
   }
 
-  const filesToSend = [
-    ...activeFiles,
-    ...selectedFiles
-  ];
+  const filesToSend = [...activeFiles, ...selectedFiles];
 
   if (filesToSend.length > MAX_FILES) {
-    alert(`You can attach a maximum of ${MAX_FILES} files.`);
+    alert(`You can upload a maximum of ${MAX_FILES} files.`);
     return;
   }
 
@@ -500,32 +513,43 @@ form.addEventListener("submit", async event => {
   );
 
   try {
-    // FormData sends chat history and uploaded files together.
-    const formData = new FormData();
+    let response;
 
-    formData.append("messages", JSON.stringify({
-      messages: history
-    }));
+    if (filesToSend.length > 0) {
+      // Upload files using multipart FormData.
+      const formData = new FormData();
 
-    filesToSend.forEach(file => {
-      formData.append("files", file, file.name);
-    });
-
-    const response = await fetch(`${API_BASE}/api/chat`, {
-      method: "POST",
-      body: formData
-    });
-
-    const data = await response.json().catch(() => ({}));
-
-    if (!response.ok) {
-      throw new Error(
-        data.detail || `Request failed (${response.status})`
+      formData.append(
+        "messages",
+        JSON.stringify({ messages: history })
       );
+
+      filesToSend.forEach(file => {
+        formData.append("files", file, file.name);
+      });
+
+      response = await fetch(`${API_BASE}/api/chat`, {
+        method: "POST",
+        body: formData
+      });
+
+    } else {
+      // Keep normal chat requests as JSON.
+      response = await fetch(`${API_BASE}/api/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          messages: history
+        })
+      });
     }
 
-    if (!data.reply) {
-      throw new Error("The AI returned an empty response.");
+    const data = await readResponse(response);
+
+    if (!data.reply || typeof data.reply !== "string") {
+      throw new Error("The AI returned an empty or invalid response.");
     }
 
     pending.textContent = data.reply;
@@ -536,24 +560,24 @@ form.addEventListener("submit", async event => {
       content: data.reply
     });
 
-    // Keep uploaded files available for follow-up questions
-    // during this browser session.
+    // Keep uploaded files for follow-up questions in this session.
     activeFiles = filesToSend.slice();
 
     clearSelectedFiles();
     saveCurrentConversation();
 
   } catch (error) {
+    const message = readableError(error);
+
     pending.textContent =
-      `I couldn't complete that request. ${error.message}`;
+      `JULLIX could not complete your request: ${message}`;
 
     pending.classList.remove("pending");
 
-    // Remove the failed user message from saved chat history.
     history.pop();
     saveCurrentConversation();
 
-    console.error("JULLIX chat error:", error);
+    console.error("JULLIX request failed:", error);
 
   } finally {
     sendBtn.disabled = false;
@@ -568,7 +592,6 @@ form.addEventListener("submit", async event => {
 
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
-
   deferredInstall = event;
 
   const button = document.getElementById("installBtn");
@@ -581,12 +604,10 @@ window.addEventListener("beforeinstallprompt", event => {
     if (!deferredInstall) return;
 
     deferredInstall.prompt();
-
     await deferredInstall.userChoice;
 
     deferredInstall = null;
     button.hidden = true;
-
   }, { once: true });
 });
 
@@ -603,10 +624,7 @@ if (
     navigator.serviceWorker
       .register("./sw.js")
       .catch(error => {
-        console.error(
-          "Service worker registration failed:",
-          error
-        );
+        console.error("Service worker error:", error);
       });
   });
 }
@@ -617,4 +635,5 @@ if (
 // ==========================================
 
 renderConversationList();
+
 
