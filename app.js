@@ -374,6 +374,61 @@ function addMessage(role, content, pending = false) {
 
 
 // ==========================================
+// IMAGE GENERATION
+// ==========================================
+
+function extractImagePrompt(text) {
+  const match = text.match(
+    /^\s*(?:please\s+)?(?:generate|create|make|draw)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|illustration|artwork)\b\s*(?:(?:of|showing)\s+|[:\-]\s*)?(.*)$/i
+  );
+
+  if (!match) return null;
+
+  const prompt = match[1].trim();
+  return prompt || null;
+}
+
+async function requestGeneratedImage(prompt) {
+  const response = await fetch(`${API_BASE}/api/generate-image`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ prompt })
+  });
+
+  return readResponse(response);
+}
+
+// UPDATED IMAGE DISPLAY FUNCTION
+
+function showGeneratedImage(bubble, imageData, prompt) {
+  bubble.replaceChildren();
+  bubble.classList.remove("pending");
+  bubble.classList.add("generated-image-message");
+
+  const caption = document.createElement("p");
+  caption.className = "generated-image-caption";
+  caption.textContent = "Here is the image I generated for you:";
+
+  const image = document.createElement("img");
+  image.className = "generated-image";
+  image.src = imageData;
+  image.alt = prompt;
+  image.loading = "lazy";
+
+  const download = document.createElement("a");
+  download.className = "generated-image-download";
+  download.href = imageData;
+  download.download = "jullix-generated-image.png";
+  download.textContent = "⬇ Download image";
+
+  bubble.append(caption, image, download);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+
+
+// ==========================================
 // TEXT INPUT
 // ==========================================
 
@@ -512,51 +567,70 @@ form.addEventListener("submit", async event => {
   );
 
   try {
-    let response;
+    const imagePrompt = filesToSend.length === 0
+      ? extractImagePrompt(text)
+      : null;
 
-    if (filesToSend.length > 0) {
-      // Upload files using multipart FormData.
-      const formData = new FormData();
+    let assistantHistoryText;
 
-      formData.append(
-        "messages",
-        JSON.stringify({ messages: history })
-      );
+    if (imagePrompt) {
+      const imageResult = await requestGeneratedImage(imagePrompt);
 
-      filesToSend.forEach(file => {
-        formData.append("files", file, file.name);
-      });
+      if (!imageResult.image_data) {
+        throw new Error("Cloudflare did not return an image.");
+      }
 
-      response = await fetch(`${API_BASE}/api/chat`, {
-        method: "POST",
-        body: formData
-      });
+      showGeneratedImage(pending, imageResult.image_data, imagePrompt);
+      assistantHistoryText = `[Image generated: ${imagePrompt}]`;
 
     } else {
-      // Keep normal chat requests as JSON.
-      response = await fetch(`${API_BASE}/api/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          messages: history
-        })
-      });
+      let response;
+
+      if (filesToSend.length > 0) {
+        // Upload files using multipart FormData.
+        const formData = new FormData();
+
+        formData.append(
+          "messages",
+          JSON.stringify({ messages: history })
+        );
+
+        filesToSend.forEach(file => {
+          formData.append("files", file, file.name);
+        });
+
+        response = await fetch(`${API_BASE}/api/chat`, {
+          method: "POST",
+          body: formData
+        });
+
+      } else {
+        // Keep normal chat requests as JSON.
+        response = await fetch(`${API_BASE}/api/chat`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            messages: history
+          })
+        });
+      }
+
+      const data = await readResponse(response);
+
+      if (!data.reply || typeof data.reply !== "string") {
+        throw new Error("The AI returned an empty or invalid response.");
+      }
+
+      pending.textContent = data.reply;
+      pending.classList.remove("pending");
+      assistantHistoryText = data.reply;
     }
-
-    const data = await readResponse(response);
-
-    if (!data.reply || typeof data.reply !== "string") {
-      throw new Error("The AI returned an empty or invalid response.");
-    }
-
-    pending.textContent = data.reply;
-    pending.classList.remove("pending");
 
     history.push({
       role: "assistant",
-      content: data.reply
+      content: assistantHistoryText
     });
 
     // Keep uploaded files for follow-up questions in this session.
