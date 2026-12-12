@@ -95,12 +95,21 @@ async def root():
     }
 
 
+
 @app.get("/api/health")
 async def health():
     configured = bool(
         os.getenv("AI_API_KEY")
         and os.getenv("AI_MODEL")
     )
+
+    return {
+        "status": "ok",
+        "ai_configured": configured,
+        "file_reading": True,
+        "image_input": True
+    }
+
 
     return {
         "status": "ok",
