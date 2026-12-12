@@ -1,4 +1,10 @@
 
+"use strict";
+
+// ==========================================
+// JULLIX AI - MAIN JAVASCRIPT
+// ==========================================
+
 const API_BASE = "https://jullix-ai-v2-0.onrender.com";
 const STORAGE_KEY = "jullix_conversations_v1";
 
@@ -29,8 +35,16 @@ const MAX_FILES = 5;
 
 
 // ==========================================
-// ERROR HANDLING
+// SAFE STRING HELPERS
 // ==========================================
+
+function safeString(value, fallback = "") {
+  return typeof value === "string" ? value : fallback;
+}
+
+function safeTrim(value, fallback = "") {
+  return safeString(value, fallback).trim();
+}
 
 function readableError(error) {
   if (typeof error === "string") return error;
@@ -45,7 +59,6 @@ function readableError(error) {
   if (error && typeof error === "object") {
     if (typeof error.message === "string") return error.message;
     if (typeof error.detail === "string") return error.detail;
-
     if (error.detail) return readableError(error.detail);
 
     return JSON.stringify(error);
@@ -63,7 +76,7 @@ async function readResponse(response) {
     data = raw ? JSON.parse(raw) : {};
   } catch {
     data = {
-      detail: raw || "The server returned an empty response."
+      detail: raw || "The server returned an invalid response."
     };
   }
 
@@ -125,7 +138,7 @@ function saveCurrentConversation() {
 
   conversation.messages = history.map(message => ({
     role: message.role,
-    content: message.content
+    content: safeString(message.content)
   }));
 
   const firstUserMessage = history.find(
@@ -133,9 +146,11 @@ function saveCurrentConversation() {
   );
 
   if (firstUserMessage) {
+    const title = safeString(firstUserMessage.content);
+
     conversation.title =
-      firstUserMessage.content.slice(0, 38) +
-      (firstUserMessage.content.length > 38 ? "..." : "");
+      title.slice(0, 38) +
+      (title.length > 38 ? "..." : "");
   }
 
   conversation.updatedAt = Date.now();
@@ -177,7 +192,6 @@ function renderConversationList() {
     openButton.type = "button";
     openButton.className = "history-open";
     openButton.textContent = conversation.title || "New Chat";
-    openButton.title = conversation.title || "New Chat";
 
     if (conversation.id === activeConversationId) {
       openButton.classList.add("active");
@@ -214,7 +228,7 @@ function openConversation(id) {
   history = Array.isArray(conversation.messages)
     ? conversation.messages.map(message => ({
         role: message.role,
-        content: message.content
+        content: safeString(message.content)
       }))
     : [];
 
@@ -240,14 +254,10 @@ function deleteConversation(id) {
     item => item.id !== id
   );
 
-  try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(conversations)
-    );
-  } catch (error) {
-    console.error("Conversation deletion error:", error);
-  }
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify(conversations)
+  );
 
   if (activeConversationId === id) {
     startNewChat();
@@ -275,7 +285,7 @@ function startNewChat() {
 
 
 // ==========================================
-// TOOLS AND NAVIGATION
+// NAVIGATION
 // ==========================================
 
 function setTool(tool) {
@@ -284,8 +294,7 @@ function setTool(tool) {
   const currentTool = document.getElementById("currentTool");
 
   if (currentTool) {
-    currentTool.textContent =
-      tool === "Chat" ? "AI Chat" : tool;
+    currentTool.textContent = tool === "Chat" ? "AI Chat" : tool;
   }
 
   document.querySelectorAll(".tool").forEach(button => {
@@ -300,7 +309,7 @@ function setTool(tool) {
   if (tool !== "Chat") {
     addMessage(
       "assistant",
-      `${tool} is part of the JULLIX AI workspace roadmap. This tool is not connected yet.`
+      `${tool} is not connected yet.`
     );
   }
 }
@@ -320,7 +329,7 @@ if (newChatButton) {
 
 document.querySelectorAll(".suggestion").forEach(button => {
   button.addEventListener("click", () => {
-    input.value = button.dataset.prompt || "";
+    input.value = safeString(button.dataset.prompt);
     input.focus();
     input.dispatchEvent(new Event("input"));
   });
@@ -364,7 +373,7 @@ function addMessage(role, content, pending = false) {
   bubble.className =
     "message-content" + (pending ? " pending" : "");
 
-  bubble.textContent = content;
+  bubble.textContent = safeString(content);
 
   row.append(avatar, bubble);
   messagesEl.appendChild(row);
@@ -376,93 +385,88 @@ function addMessage(role, content, pending = false) {
 
 
 // ==========================================
-// IMPROVED IMAGE GENERATION
+// IMAGE REQUEST DETECTION
 // ==========================================
 
 function extractImagePrompt(text) {
-  if (!text || typeof text !== "string") return null;
+  const cleaned = safeTrim(text);
 
-  const cleaned = text.trim();
+  if (!cleaned) return null;
 
-  const imageWords =
-    "image|picture|photo|photograph|illustration|artwork|drawing|poster|logo|graphic|visual|portrait|wallpaper|thumbnail|infographic";
+  const patterns = [
+    /^(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?(?:generate|create|make|draw|design|render|produce)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|photograph|illustration|artwork|drawing|poster|logo|graphic|visual|portrait|wallpaper|thumbnail|infographic)\b\s*(?:(?:of|showing|about|for)\s+|[:\-]\s*)?(.+)$/i,
 
-  // Requests that clearly mention a visual output.
-  const visualRequest = new RegExp(
-    "^\\s*(?:(?:can|could|would|will)\\s+you\\s+|i\\s+(?:want|would like|need)\\s+you\\s+to\\s+|please\\s+)?" +
-    "(?:please\\s+)?" +
-    "(?:generate|create|make|draw|design|render|produce)\\s+" +
-    "(?:(?:for\\s+me|me)\\s+)?" +
-    "(?:an?\\s+)?(?:" + imageWords + ")\\b\\s*(?:(?:of|showing|about|for)\\s+|[:\\-]\\s*)?(.*)$",
-    "i"
-  );
+    /^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:show|give)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo)\s+(?:of\s+)?(.+)$/i,
 
-  let match = cleaned.match(visualRequest);
+    /^i\s+(?:want|need|would like)\s+(?:you\s+to\s+)?(?:generate|create|make|draw)\s+(?:an?\s+)?(?:image|picture|photo)\s+(?:of\s+)?(.+)$/i,
 
-  if (match) {
-    const prompt = match[1].trim();
-    return prompt || cleaned;
-  }
+    /^i\s+(?:want|need|would like)\s+(?:an?\s+)?(?:image|picture|photo)\s+(?:of\s+)?(.+)$/i,
 
-  // Conversational image requests.
-  const conversationalRequest = new RegExp(
-    "^\\s*(?:(?:can|could|would)\\s+you\\s+|please\\s+)?" +
-    "(?:show|give|generate|create|make)\\s+" +
-    "(?:me\\s+)?(?:an?\\s+)?" +
-    "(?:" + imageWords + ")\\b\\s*(?:(?:of|showing|about)\\s+)?(.+)$",
-    "i"
-  );
+    /^(?:(?:can|could|would)\s+you\s+)?(?:please\s+)?(?:draw|illustrate|visualize)\s+(.+)$/i
+  ];
 
-  match = cleaned.match(conversationalRequest);
+  for (const pattern of patterns) {
+    const match = cleaned.match(pattern);
 
-  if (match) {
-    return match[1].trim() || cleaned;
-  }
+    if (match) {
+      const prompt = safeTrim(match[match.length - 1]);
 
-  // Direct drawing and visual-design requests.
-  const drawRequest = cleaned.match(
-    /^\s*(?:(?:can|could|would)\s+you\s+|please\s+)?(?:draw|illustrate|visualize)\s+(?:me\s+)?(?:an?\s+)?(.+)$/i
-  );
-
-  if (drawRequest) {
-    return drawRequest[1].trim();
-  }
-
-  // Requests such as "I want an image of a robot."
-  const wantImage = cleaned.match(
-    new RegExp(
-      "^\\s*i\\s+(?:want|need|would like)\\s+" +
-      "(?:an?\\s+)?" + imageWords +
-      "\\b\\s+(?:of|showing|about)\\s+(.+)$",
-      "i"
-    )
-  );
-
-  if (wantImage) {
-    return wantImage[1].trim();
+      return prompt || cleaned;
+    }
   }
 
   return null;
 }
 
-async function requestGeneratedImage(prompt) {
-  const response = await fetch(`${API_BASE}/api/generate-image`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({ prompt })
-  });
 
-  return readResponse(response);
+// ==========================================
+// CLOUDFLARE IMAGE GENERATION
+// ==========================================
+
+async function requestGeneratedImage(prompt) {
+  const safePrompt = safeTrim(prompt);
+
+  if (!safePrompt) {
+    throw new Error("Please describe the image you want.");
+  }
+
+  const response = await fetch(
+    `${API_BASE}/api/generate-image`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        prompt: safePrompt
+      })
+    }
+  );
+
+  const data = await readResponse(response);
+
+  if (!data || typeof data !== "object") {
+    throw new Error("The image server returned an invalid response.");
+  }
+
+  if (typeof data.image_data !== "string" || !data.image_data) {
+    throw new Error(
+      safeString(data.detail) ||
+      safeString(data.error) ||
+      "The image server did not return image data."
+    );
+  }
+
+  return data;
 }
 
 function showGeneratedImage(bubble, imageData, prompt) {
-  if (
-    typeof imageData !== "string" ||
-    !imageData.trim()
-  ) {
-    throw new Error("The image server returned invalid image data.");
+  if (!bubble) {
+    throw new Error("The image display area was not found.");
+  }
+
+  if (typeof imageData !== "string" || !imageData) {
+    throw new Error("Invalid image data received.");
   }
 
   bubble.replaceChildren();
@@ -475,10 +479,12 @@ function showGeneratedImage(bubble, imageData, prompt) {
 
   const image = document.createElement("img");
   image.className = "generated-image";
+
   image.src = imageData.startsWith("data:")
     ? imageData
     : `data:image/png;base64,${imageData}`;
-  image.alt = prompt;
+
+  image.alt = safeString(prompt, "JULLIX generated image");
   image.loading = "lazy";
 
   image.addEventListener("error", () => {
@@ -493,6 +499,7 @@ function showGeneratedImage(bubble, imageData, prompt) {
   download.textContent = "⬇ Download image";
 
   bubble.append(caption, image, download);
+
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
@@ -501,11 +508,13 @@ function showGeneratedImage(bubble, imageData, prompt) {
 // TEXT INPUT
 // ==========================================
 
-input.addEventListener("input", () => {
-  input.style.height = "auto";
-  input.style.height =
-    Math.min(input.scrollHeight, 160) + "px";
-});
+if (input) {
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height =
+      Math.min(input.scrollHeight, 160) + "px";
+  });
+}
 
 
 // ==========================================
@@ -546,7 +555,9 @@ function renderSelectedFiles() {
 function clearSelectedFiles() {
   selectedFiles = [];
 
-  if (fileInput) fileInput.value = "";
+  if (fileInput) {
+    fileInput.value = "";
+  }
 
   renderSelectedFiles();
 }
@@ -554,7 +565,9 @@ function clearSelectedFiles() {
 if (fileInput) {
   fileInput.addEventListener("change", () => {
     for (const file of Array.from(fileInput.files || [])) {
-      const extension = file.name.split(".").pop().toLowerCase();
+      const extension = safeTrim(
+        file.name.split(".").pop()
+      ).toLowerCase();
 
       if (!ALLOWED_EXTENSIONS.includes(extension)) {
         alert(`Unsupported file type: ${file.name}`);
@@ -590,154 +603,155 @@ if (fileInput) {
 // SEND MESSAGE
 // ==========================================
 
-form.addEventListener("submit", async event => {
-  event.preventDefault();
+if (form) {
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
 
-  const text = input.value.trim();
+    const text = safeTrim(input?.value);
 
-  if (sendBtn.disabled) return;
+    if (sendBtn?.disabled) return;
 
-  if (!text && !selectedFiles.length && !activeFiles.length) {
-    return;
-  }
-
-  if (activeTool !== "Chat") setTool("Chat");
-
-  if (!text) {
-    alert("Please type a question about your attached files.");
-    return;
-  }
-
-  const filesToSend = [...activeFiles, ...selectedFiles];
-
-  if (filesToSend.length > MAX_FILES) {
-    alert(`You can upload a maximum of ${MAX_FILES} files.`);
-    return;
-  }
-
-  input.value = "";
-  input.style.height = "auto";
-
-  history.push({
-    role: "user",
-    content: text
-  });
-
-  addMessage("user", text);
-  saveCurrentConversation();
-
-  sendBtn.disabled = true;
-
-  const pending = addMessage(
-    "assistant",
-    filesToSend.length
-      ? "JULLIX is reading your files and thinking…"
-      : "JULLIX is thinking…",
-    true
-  );
-
-  try {
-    const imagePrompt = filesToSend.length === 0
-      ? extractImagePrompt(text)
-      : null;
-
-    let assistantHistoryText;
-
-    if (imagePrompt) {
-      pending.textContent =
-        "JULLIX is creating your image with Cloudflare AI…";
-
-      const imageResult = await requestGeneratedImage(imagePrompt);
-
-      if (!imageResult.image_data) {
-        throw new Error(
-          imageResult.detail ||
-          "Cloudflare did not return an image."
-        );
-      }
-
-      showGeneratedImage(
-        pending,
-        imageResult.image_data,
-        imagePrompt
-      );
-
-      assistantHistoryText = `[Image generated: ${imagePrompt}]`;
-
-    } else {
-      let response;
-
-      if (filesToSend.length > 0) {
-        const formData = new FormData();
-
-        formData.append(
-          "messages",
-          JSON.stringify({ messages: history })
-        );
-
-        filesToSend.forEach(file => {
-          formData.append("files", file, file.name);
-        });
-
-        response = await fetch(`${API_BASE}/api/chat`, {
-          method: "POST",
-          body: formData
-        });
-
-      } else {
-        response = await fetch(`${API_BASE}/api/chat`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            messages: history
-          })
-        });
-      }
-
-      const data = await readResponse(response);
-
-      if (!data.reply || typeof data.reply !== "string") {
-        throw new Error(
-          "The AI returned an empty or invalid response."
-        );
-      }
-
-      pending.textContent = data.reply;
-      pending.classList.remove("pending");
-
-      assistantHistoryText = data.reply;
+    if (!text && !selectedFiles.length && !activeFiles.length) {
+      return;
     }
 
+    if (activeTool !== "Chat") {
+      setTool("Chat");
+    }
+
+    if (!text) {
+      alert("Please type a question about your attached files.");
+      return;
+    }
+
+    const filesToSend = [...activeFiles, ...selectedFiles];
+
+    if (filesToSend.length > MAX_FILES) {
+      alert(`You can upload a maximum of ${MAX_FILES} files.`);
+      return;
+    }
+
+    input.value = "";
+    input.style.height = "auto";
+
     history.push({
-      role: "assistant",
-      content: assistantHistoryText
+      role: "user",
+      content: text
     });
 
-    activeFiles = filesToSend.slice();
-
-    clearSelectedFiles();
+    addMessage("user", text);
     saveCurrentConversation();
 
-  } catch (error) {
-    const message = readableError(error);
+    sendBtn.disabled = true;
 
-    pending.textContent =
-      `JULLIX could not complete your request: ${message}`;
+    const pending = addMessage(
+      "assistant",
+      filesToSend.length
+        ? "JULLIX is reading your files and thinking…"
+        : "JULLIX is thinking…",
+      true
+    );
 
-    pending.classList.remove("pending");
+    try {
+      const imagePrompt = filesToSend.length === 0
+        ? extractImagePrompt(text)
+        : null;
 
-    history.pop();
-    saveCurrentConversation();
+      let assistantHistoryText = "";
 
-    console.error("JULLIX request failed:", error);
+      // IMAGE REQUEST: SEND DIRECTLY TO CLOUDFLARE.
+      if (imagePrompt) {
+        pending.textContent =
+          "JULLIX is creating your image with Cloudflare AI…";
 
-  } finally {
-    sendBtn.disabled = false;
-    input.focus();
-  }
-});
+        const imageResult =
+          await requestGeneratedImage(imagePrompt);
+
+        showGeneratedImage(
+          pending,
+          imageResult.image_data,
+          imagePrompt
+        );
+
+        assistantHistoryText =
+          `[Image generated: ${imagePrompt}]`;
+
+      } else {
+        // NORMAL CHAT OR FILE REQUEST: SEND TO BACKEND CHAT.
+        let response;
+
+        if (filesToSend.length > 0) {
+          const formData = new FormData();
+
+          formData.append(
+            "messages",
+            JSON.stringify({
+              messages: history
+            })
+          );
+
+          filesToSend.forEach(file => {
+            formData.append("files", file, file.name);
+          });
+
+          response = await fetch(`${API_BASE}/api/chat`, {
+            method: "POST",
+            body: formData
+          });
+
+        } else {
+          response = await fetch(`${API_BASE}/api/chat`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              messages: history
+            })
+          });
+        }
+
+        const data = await readResponse(response);
+
+        if (typeof data.reply !== "string" || !data.reply.trim()) {
+          throw new Error(
+            "The AI returned an empty or invalid response."
+          );
+        }
+
+        pending.textContent = data.reply;
+        pending.classList.remove("pending");
+
+        assistantHistoryText = data.reply;
+      }
+
+      history.push({
+        role: "assistant",
+        content: assistantHistoryText
+      });
+
+      activeFiles = filesToSend.slice();
+
+      clearSelectedFiles();
+      saveCurrentConversation();
+
+    } catch (error) {
+      console.error("JULLIX request failed:", error);
+
+      pending.textContent =
+        `JULLIX could not complete your request: ${readableError(error)}`;
+
+      pending.classList.remove("pending");
+
+      history.pop();
+      saveCurrentConversation();
+
+    } finally {
+      sendBtn.disabled = false;
+      input.focus();
+    }
+  });
+}
 
 
 // ==========================================
@@ -789,6 +803,7 @@ if (
 // ==========================================
 
 renderConversationList();
+
 
 
 
