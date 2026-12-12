@@ -1,3 +1,4 @@
+
 const API_BASE = "https://jullix-ai-v2-0.onrender.com";
 const STORAGE_KEY = "jullix_conversations_v1";
 
@@ -61,7 +62,9 @@ async function readResponse(response) {
   try {
     data = raw ? JSON.parse(raw) : {};
   } catch {
-    data = { detail: raw || "The server returned an empty response." };
+    data = {
+      detail: raw || "The server returned an empty response."
+    };
   }
 
   if (!response.ok) {
@@ -215,7 +218,6 @@ function openConversation(id) {
       }))
     : [];
 
-  // Uploaded files must be selected again after reopening a chat.
   activeFiles = [];
   clearSelectedFiles();
 
@@ -374,18 +376,73 @@ function addMessage(role, content, pending = false) {
 
 
 // ==========================================
-// IMAGE GENERATION
+// IMPROVED IMAGE GENERATION
 // ==========================================
 
 function extractImagePrompt(text) {
-  const match = text.match(
-    /^\s*(?:please\s+)?(?:generate|create|make|draw)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|illustration|artwork)\b\s*(?:(?:of|showing)\s+|[:\-]\s*)?(.*)$/i
+  if (!text || typeof text !== "string") return null;
+
+  const cleaned = text.trim();
+
+  const imageWords =
+    "image|picture|photo|photograph|illustration|artwork|drawing|poster|logo|graphic|visual|portrait|wallpaper|thumbnail|infographic";
+
+  // Requests that clearly mention a visual output.
+  const visualRequest = new RegExp(
+    "^\\s*(?:(?:can|could|would|will)\\s+you\\s+|i\\s+(?:want|would like|need)\\s+you\\s+to\\s+|please\\s+)?" +
+    "(?:please\\s+)?" +
+    "(?:generate|create|make|draw|design|render|produce)\\s+" +
+    "(?:(?:for\\s+me|me)\\s+)?" +
+    "(?:an?\\s+)?(?:" + imageWords + ")\\b\\s*(?:(?:of|showing|about|for)\\s+|[:\\-]\\s*)?(.*)$",
+    "i"
   );
 
-  if (!match) return null;
+  let match = cleaned.match(visualRequest);
 
-  const prompt = match[1].trim();
-  return prompt || null;
+  if (match) {
+    const prompt = match[1].trim();
+    return prompt || cleaned;
+  }
+
+  // Conversational image requests.
+  const conversationalRequest = new RegExp(
+    "^\\s*(?:(?:can|could|would)\\s+you\\s+|please\\s+)?" +
+    "(?:show|give|generate|create|make)\\s+" +
+    "(?:me\\s+)?(?:an?\\s+)?" +
+    "(?:" + imageWords + ")\\b\\s*(?:(?:of|showing|about)\\s+)?(.+)$",
+    "i"
+  );
+
+  match = cleaned.match(conversationalRequest);
+
+  if (match) {
+    return match[1].trim() || cleaned;
+  }
+
+  // Direct drawing and visual-design requests.
+  const drawRequest = cleaned.match(
+    /^\s*(?:(?:can|could|would)\s+you\s+|please\s+)?(?:draw|illustrate|visualize)\s+(?:me\s+)?(?:an?\s+)?(.+)$/i
+  );
+
+  if (drawRequest) {
+    return drawRequest[1].trim();
+  }
+
+  // Requests such as "I want an image of a robot."
+  const wantImage = cleaned.match(
+    new RegExp(
+      "^\\s*i\\s+(?:want|need|would like)\\s+" +
+      "(?:an?\\s+)?" + imageWords +
+      "\\b\\s+(?:of|showing|about)\\s+(.+)$",
+      "i"
+    )
+  );
+
+  if (wantImage) {
+    return wantImage[1].trim();
+  }
+
+  return null;
 }
 
 async function requestGeneratedImage(prompt) {
@@ -400,9 +457,14 @@ async function requestGeneratedImage(prompt) {
   return readResponse(response);
 }
 
-// UPDATED IMAGE DISPLAY FUNCTION
-
 function showGeneratedImage(bubble, imageData, prompt) {
+  if (
+    typeof imageData !== "string" ||
+    !imageData.trim()
+  ) {
+    throw new Error("The image server returned invalid image data.");
+  }
+
   bubble.replaceChildren();
   bubble.classList.remove("pending");
   bubble.classList.add("generated-image-message");
@@ -413,13 +475,20 @@ function showGeneratedImage(bubble, imageData, prompt) {
 
   const image = document.createElement("img");
   image.className = "generated-image";
-  image.src = imageData;
+  image.src = imageData.startsWith("data:")
+    ? imageData
+    : `data:image/png;base64,${imageData}`;
   image.alt = prompt;
   image.loading = "lazy";
 
+  image.addEventListener("error", () => {
+    caption.textContent =
+      "The image was generated, but it could not be displayed.";
+  });
+
   const download = document.createElement("a");
   download.className = "generated-image-download";
-  download.href = imageData;
+  download.href = image.src;
   download.download = "jullix-generated-image.png";
   download.textContent = "⬇ Download image";
 
@@ -434,7 +503,8 @@ function showGeneratedImage(bubble, imageData, prompt) {
 
 input.addEventListener("input", () => {
   input.style.height = "auto";
-  input.style.height = Math.min(input.scrollHeight, 160) + "px";
+  input.style.height =
+    Math.min(input.scrollHeight, 160) + "px";
 });
 
 
@@ -574,20 +644,30 @@ form.addEventListener("submit", async event => {
     let assistantHistoryText;
 
     if (imagePrompt) {
+      pending.textContent =
+        "JULLIX is creating your image with Cloudflare AI…";
+
       const imageResult = await requestGeneratedImage(imagePrompt);
 
       if (!imageResult.image_data) {
-        throw new Error("Cloudflare did not return an image.");
+        throw new Error(
+          imageResult.detail ||
+          "Cloudflare did not return an image."
+        );
       }
 
-      showGeneratedImage(pending, imageResult.image_data, imagePrompt);
+      showGeneratedImage(
+        pending,
+        imageResult.image_data,
+        imagePrompt
+      );
+
       assistantHistoryText = `[Image generated: ${imagePrompt}]`;
 
     } else {
       let response;
 
       if (filesToSend.length > 0) {
-        // Upload files using multipart FormData.
         const formData = new FormData();
 
         formData.append(
@@ -605,7 +685,6 @@ form.addEventListener("submit", async event => {
         });
 
       } else {
-        // Keep normal chat requests as JSON.
         response = await fetch(`${API_BASE}/api/chat`, {
           method: "POST",
           headers: {
@@ -620,11 +699,14 @@ form.addEventListener("submit", async event => {
       const data = await readResponse(response);
 
       if (!data.reply || typeof data.reply !== "string") {
-        throw new Error("The AI returned an empty or invalid response.");
+        throw new Error(
+          "The AI returned an empty or invalid response."
+        );
       }
 
       pending.textContent = data.reply;
       pending.classList.remove("pending");
+
       assistantHistoryText = data.reply;
     }
 
@@ -633,7 +715,6 @@ form.addEventListener("submit", async event => {
       content: assistantHistoryText
     });
 
-    // Keep uploaded files for follow-up questions in this session.
     activeFiles = filesToSend.slice();
 
     clearSelectedFiles();
@@ -708,6 +789,7 @@ if (
 // ==========================================
 
 renderConversationList();
+
 
 
 
