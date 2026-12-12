@@ -103,13 +103,6 @@ async def health():
         and os.getenv("AI_MODEL")
     )
 
-    return {
-        "status": "ok",
-        "ai_configured": configured,
-        "file_reading": True,
-        "image_input": True
-    }
-
 
     return {
         "status": "ok",
@@ -118,7 +111,6 @@ async def health():
         "file_reading": True,
         "image_input": True
     }
-
 
 # ==========================================
 # DOCUMENT READING
