@@ -1,4 +1,3 @@
-
 const API_BASE = "https://jullix-ai-v2-0.onrender.com";
 const STORAGE_KEY = "jullix_conversations_v1";
 
@@ -18,6 +17,69 @@ let activeConversationId = null;
 let activeTool = "Chat";
 let deferredInstall = null;
 let selectedFiles = [];
+let activeFiles = [];
+
+const ALLOWED_EXTENSIONS = [
+  "png", "jpg", "jpeg", "webp", "pdf", "docx", "txt"
+];
+
+const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const MAX_FILES = 5;
+
+
+// ==========================================
+// ERROR HANDLING
+// ==========================================
+
+function readableError(error) {
+  if (typeof error === "string") return error;
+
+  if (Array.isArray(error)) {
+    return error.map(item => {
+      if (typeof item === "string") return item;
+      return item?.msg || item?.message || JSON.stringify(item);
+    }).join("; ");
+  }
+
+  if (error && typeof error === "object") {
+    if (typeof error.message === "string") return error.message;
+    if (typeof error.detail === "string") return error.detail;
+
+    if (error.detail) return readableError(error.detail);
+
+    return JSON.stringify(error);
+  }
+
+  return "An unexpected error occurred.";
+}
+
+async function readResponse(response) {
+  const raw = await response.text();
+
+  let data = {};
+
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    data = { detail: raw || "The server returned an empty response." };
+  }
+
+  if (!response.ok) {
+    const detail = data.detail || data.message || data.error;
+
+    throw new Error(
+      readableError(detail) ||
+      `Server request failed (${response.status}).`
+    );
+  }
+
+  return data;
+}
+
+
+// ==========================================
+// CONVERSATION STORAGE
+// ==========================================
 
 function makeId() {
   return window.crypto?.randomUUID?.() ||
@@ -26,7 +88,10 @@ function makeId() {
 
 function getSavedConversations() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    const saved = JSON.parse(
+      localStorage.getItem(STORAGE_KEY) || "[]"
+    );
+
     return Array.isArray(saved) ? saved : [];
   } catch {
     return [];
@@ -60,7 +125,9 @@ function saveCurrentConversation() {
     content: message.content
   }));
 
-  const firstUserMessage = history.find(message => message.role === "user");
+  const firstUserMessage = history.find(
+    message => message.role === "user"
+  );
 
   if (firstUserMessage) {
     conversation.title =
@@ -73,9 +140,12 @@ function saveCurrentConversation() {
   conversations.sort((a, b) => b.updatedAt - a.updatedAt);
 
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(conversations)
+    );
   } catch (error) {
-    console.error("Could not save conversations:", error);
+    console.error("Conversation storage error:", error);
   }
 
   renderConversationList();
@@ -130,11 +200,14 @@ function renderConversationList() {
 }
 
 function openConversation(id) {
-  const conversation = getSavedConversations().find(item => item.id === id);
+  const conversation = getSavedConversations().find(
+    item => item.id === id
+  );
 
   if (!conversation) return;
 
   activeConversationId = conversation.id;
+
   history = Array.isArray(conversation.messages)
     ? conversation.messages.map(message => ({
         role: message.role,
@@ -142,7 +215,12 @@ function openConversation(id) {
       }))
     : [];
 
+  // Uploaded files must be selected again after reopening a chat.
+  activeFiles = [];
+  clearSelectedFiles();
+
   messagesEl.replaceChildren();
+
   history.forEach(message => {
     addMessage(message.role, message.content);
   });
@@ -150,7 +228,6 @@ function openConversation(id) {
   welcome.hidden = history.length > 0;
   messagesEl.classList.toggle("visible", history.length > 0);
 
-  clearSelectedFiles();
   setTool("Chat");
   renderConversationList();
   closeMenu();
@@ -162,9 +239,12 @@ function deleteConversation(id) {
   );
 
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify(conversations)
+    );
   } catch (error) {
-    console.error("Could not update conversation storage:", error);
+    console.error("Conversation deletion error:", error);
   }
 
   if (activeConversationId === id) {
@@ -176,6 +256,7 @@ function deleteConversation(id) {
 
 function startNewChat() {
   history = [];
+  activeFiles = [];
   activeConversationId = null;
 
   messagesEl.replaceChildren();
@@ -190,16 +271,26 @@ function startNewChat() {
   renderConversationList();
 }
 
+
+// ==========================================
+// TOOLS AND NAVIGATION
+// ==========================================
+
 function setTool(tool) {
   activeTool = tool;
 
   const currentTool = document.getElementById("currentTool");
+
   if (currentTool) {
-    currentTool.textContent = tool === "Chat" ? "AI Chat" : tool;
+    currentTool.textContent =
+      tool === "Chat" ? "AI Chat" : tool;
   }
 
   document.querySelectorAll(".tool").forEach(button => {
-    button.classList.toggle("active", button.dataset.tool === tool);
+    button.classList.toggle(
+      "active",
+      button.dataset.tool === tool
+    );
   });
 
   closeMenu();
@@ -207,13 +298,15 @@ function setTool(tool) {
   if (tool !== "Chat") {
     addMessage(
       "assistant",
-      `${tool} is part of the JULLIX AI workspace roadmap. This tool is not connected yet. The first release is setting up the core chat experience.`
+      `${tool} is part of the JULLIX AI workspace roadmap. This tool is not connected yet.`
     );
   }
 }
 
 document.querySelectorAll(".tool").forEach(button => {
-  button.addEventListener("click", () => setTool(button.dataset.tool));
+  button.addEventListener("click", () => {
+    setTool(button.dataset.tool);
+  });
 });
 
 const newChatButton = document.getElementById("newChat");
@@ -249,6 +342,11 @@ function closeMenu() {
   overlay?.classList.remove("show");
 }
 
+
+// ==========================================
+// DISPLAY MESSAGES
+// ==========================================
+
 function addMessage(role, content, pending = false) {
   welcome.hidden = true;
   messagesEl.classList.add("visible");
@@ -261,23 +359,33 @@ function addMessage(role, content, pending = false) {
   avatar.textContent = role === "assistant" ? "J" : "Y";
 
   const bubble = document.createElement("div");
-  bubble.className = "message-content" + (pending ? " pending" : "");
+  bubble.className =
+    "message-content" + (pending ? " pending" : "");
+
   bubble.textContent = content;
 
   row.append(avatar, bubble);
   messagesEl.appendChild(row);
+
   messagesEl.scrollTop = messagesEl.scrollHeight;
 
   return bubble;
 }
+
+
+// ==========================================
+// TEXT INPUT
+// ==========================================
 
 input.addEventListener("input", () => {
   input.style.height = "auto";
   input.style.height = Math.min(input.scrollHeight, 160) + "px";
 });
 
-// File selection and preview.
-// Actual file transmission will be connected in the backend update.
+
+// ==========================================
+// FILE UPLOAD
+// ==========================================
 
 function renderSelectedFiles() {
   if (!attachmentPreview) return;
@@ -291,7 +399,8 @@ function renderSelectedFiles() {
 
     const info = document.createElement("span");
     info.className = "attachment-info";
-    info.textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+    info.textContent =
+      `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
 
     const remove = document.createElement("button");
     remove.type = "button";
@@ -319,29 +428,28 @@ function clearSelectedFiles() {
 
 if (fileInput) {
   fileInput.addEventListener("change", () => {
-    const allowedExtensions = [
-      "png", "jpg", "jpeg", "webp", "pdf", "docx", "txt"
-    ];
-
-    const maxSize = 10 * 1024 * 1024;
-
     for (const file of Array.from(fileInput.files || [])) {
       const extension = file.name.split(".").pop().toLowerCase();
 
-      if (!allowedExtensions.includes(extension)) {
-        alert(`JULLIX does not support this file type: ${file.name}`);
+      if (!ALLOWED_EXTENSIONS.includes(extension)) {
+        alert(`Unsupported file type: ${file.name}`);
         continue;
       }
 
-      if (file.size > maxSize) {
-        alert(`${file.name} is larger than the 10 MB limit.`);
+      if (file.size > MAX_FILE_SIZE) {
+        alert(`${file.name} exceeds the 10 MB limit.`);
         continue;
       }
 
-      if (selectedFiles.some(item =>
-        item.name === file.name && item.size === file.size
-      )) {
-        continue;
+      const duplicate = [...selectedFiles, ...activeFiles].some(
+        item => item.name === file.name && item.size === file.size
+      );
+
+      if (duplicate) continue;
+
+      if (selectedFiles.length + activeFiles.length >= MAX_FILES) {
+        alert(`You can upload a maximum of ${MAX_FILES} files.`);
+        break;
       }
 
       selectedFiles.push(file);
@@ -352,6 +460,11 @@ if (fileInput) {
   });
 }
 
+
+// ==========================================
+// SEND MESSAGE
+// ==========================================
+
 form.addEventListener("submit", async event => {
   event.preventDefault();
 
@@ -359,64 +472,122 @@ form.addEventListener("submit", async event => {
 
   if (sendBtn.disabled) return;
 
-  if (selectedFiles.length) {
-    addMessage(
-      "assistant",
-      "Your files are selected, but file reading has not been connected to the JULLIX backend yet. Please remove the attachments and send your text message for now."
-    );
+  if (!text && !selectedFiles.length && !activeFiles.length) {
     return;
   }
 
-  if (!text) return;
-
   if (activeTool !== "Chat") setTool("Chat");
+
+  if (!text) {
+    alert("Please type a question about your attached files.");
+    return;
+  }
+
+  const filesToSend = [...activeFiles, ...selectedFiles];
+
+  if (filesToSend.length > MAX_FILES) {
+    alert(`You can upload a maximum of ${MAX_FILES} files.`);
+    return;
+  }
 
   input.value = "";
   input.style.height = "auto";
 
-  history.push({ role: "user", content: text });
+  history.push({
+    role: "user",
+    content: text
+  });
+
   addMessage("user", text);
   saveCurrentConversation();
 
   sendBtn.disabled = true;
 
-  const pending = addMessage("assistant", "JULLIX is thinking…", true);
+  const pending = addMessage(
+    "assistant",
+    filesToSend.length
+      ? "JULLIX is reading your files and thinking…"
+      : "JULLIX is thinking…",
+    true
+  );
 
   try {
-    const response = await fetch(`${API_BASE}/api/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: history })
-    });
+    let response;
 
-    const data = await response.json().catch(() => ({}));
+    if (filesToSend.length > 0) {
+      // Upload files using multipart FormData.
+      const formData = new FormData();
 
-    if (!response.ok) {
-      throw new Error(data.detail || `Request failed (${response.status})`);
+      formData.append(
+        "messages",
+        JSON.stringify({ messages: history })
+      );
+
+      filesToSend.forEach(file => {
+        formData.append("files", file, file.name);
+      });
+
+      response = await fetch(`${API_BASE}/api/chat`, {
+        method: "POST",
+        body: formData
+      });
+
+    } else {
+      // Keep normal chat requests as JSON.
+      response = await fetch(`${API_BASE}/api/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          messages: history
+        })
+      });
     }
 
-    if (!data.reply) {
-      throw new Error("The AI returned an empty response.");
+    const data = await readResponse(response);
+
+    if (!data.reply || typeof data.reply !== "string") {
+      throw new Error("The AI returned an empty or invalid response.");
     }
 
     pending.textContent = data.reply;
     pending.classList.remove("pending");
 
-    history.push({ role: "assistant", content: data.reply });
+    history.push({
+      role: "assistant",
+      content: data.reply
+    });
+
+    // Keep uploaded files for follow-up questions in this session.
+    activeFiles = filesToSend.slice();
+
+    clearSelectedFiles();
     saveCurrentConversation();
 
   } catch (error) {
+    const message = readableError(error);
+
     pending.textContent =
-      `I couldn't complete that request. ${error.message} Make sure the Python backend is running and an AI provider is configured.`;
+      `JULLIX could not complete your request: ${message}`;
 
     pending.classList.remove("pending");
+
+    history.pop();
+    saveCurrentConversation();
+
+    console.error("JULLIX request failed:", error);
+
   } finally {
     sendBtn.disabled = false;
     input.focus();
   }
 });
 
-// PWA installation
+
+// ==========================================
+// PWA INSTALLATION
+// ==========================================
 
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
@@ -439,18 +610,30 @@ window.addEventListener("beforeinstallprompt", event => {
   }, { once: true });
 });
 
-// Service worker
 
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+// ==========================================
+// SERVICE WORKER
+// ==========================================
+
+if (
+  "serviceWorker" in navigator &&
+  location.protocol.startsWith("http")
+) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(error => {
-      console.error("Service worker registration failed:", error);
-    });
+    navigator.serviceWorker
+      .register("./sw.js")
+      .catch(error => {
+        console.error("Service worker error:", error);
+      });
   });
 }
 
-// Restore the conversation list when the page opens.
+
+// ==========================================
+// INITIALIZE
+// ==========================================
 
 renderConversationList();
+
 
 
