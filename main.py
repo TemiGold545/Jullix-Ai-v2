@@ -1,4 +1,3 @@
-
 import os
 import re
 import json
@@ -19,6 +18,17 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+# ==========================================
+# JULLIX 3.0 DATABASE / ACCOUNT IMPORTS
+# ==========================================
+
+import secrets
+from jose import jwt, JWTError
+from pwdlib import PasswordHash
+from sqlalchemy import create_engine, String, Text, DateTime, ForeignKey, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from fastapi import Depends, Header
+from email_validator import validate_email, EmailNotValidError
 
 # ==========================================
 # LOGGING
@@ -27,12 +37,11 @@ from pydantic import BaseModel, Field
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("jullix")
 
-
 # ==========================================
 # CONFIGURATION
 # ==========================================
 
-APP_VERSION = "0.5.0"
+APP_VERSION = "3.0.0"
 
 app = FastAPI(
     title="JULLIX AI API",
@@ -64,7 +73,6 @@ MAX_FILE_SIZE = 10 * 1024 * 1024
 MAX_FILES = 5
 MAX_DOCUMENT_TEXT = 40000
 
-
 # ==========================================
 # DATA MODELS
 # ==========================================
@@ -73,21 +81,17 @@ class Message(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=12000)
 
-
 class ChatRequest(BaseModel):
     messages: List[Message] = Field(
         min_length=1,
         max_length=30
     )
 
-
 class ChatResponse(BaseModel):
     reply: str
 
-
 class ImageGenerationRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2048)
-
 
 # ==========================================
 # HEALTH CHECK
@@ -100,7 +104,6 @@ async def root():
         "status": "running",
         "version": APP_VERSION
     }
-
 
 @app.get("/api/health")
 async def health():
@@ -116,9 +119,13 @@ async def health():
         "image_generation": bool(
             os.getenv("CLOUDFLARE_ACCOUNT_ID")
             and os.getenv("CLOUDFLARE_API_TOKEN")
+        ),
+        "database_configured": bool(os.getenv("DATABASE_URL")),
+        "accounts_configured": bool(
+            os.getenv("DATABASE_URL")
+            and os.getenv("JWT_SECRET_KEY")
         )
     }
-
 
 # ==========================================
 # CLOUDFLARE IMAGE GENERATION
@@ -156,10 +163,6 @@ async def generate_image(payload: ImageGenerationRequest):
         f"{account_id}/ai/run/{model_name}"
     )
 
-    # IMPORTANT:
-    # Cloudflare FLUX.1 schnell accepts "prompt" and "steps".
-    # Do not use "num_steps" here.
-
     request_payload = {
         "prompt": prompt,
         "steps": 4
@@ -169,7 +172,6 @@ async def generate_image(payload: ImageGenerationRequest):
         logger.info("JULLIX IMAGE GENERATION STARTED")
 
         async with httpx.AsyncClient(timeout=180.0) as client:
-
             response = await client.post(
                 endpoint,
                 headers={
@@ -180,7 +182,6 @@ async def generate_image(payload: ImageGenerationRequest):
             )
 
         if response.is_error:
-
             logger.error(
                 "CLOUDFLARE IMAGE API ERROR: HTTP %s",
                 response.status_code
@@ -215,7 +216,6 @@ async def generate_image(payload: ImageGenerationRequest):
         )
 
         if content_type.startswith("image/"):
-
             image_b64 = base64.b64encode(
                 response.content
             ).decode("ascii")
@@ -223,7 +223,6 @@ async def generate_image(payload: ImageGenerationRequest):
             mime_type = content_type.split(";", 1)[0]
 
         else:
-
             result_data = response.json()
             result = result_data.get("result", {})
 
@@ -238,7 +237,6 @@ async def generate_image(payload: ImageGenerationRequest):
             mime_type = "image/jpeg"
 
         if not isinstance(image_b64, str) or not image_b64.strip():
-
             logger.error("CLOUDFLARE RETURNED NO IMAGE DATA")
 
             raise HTTPException(
@@ -257,10 +255,7 @@ async def generate_image(payload: ImageGenerationRequest):
         raise
 
     except httpx.TimeoutException:
-
-        logger.exception(
-            "CLOUDFLARE IMAGE GENERATION TIMED OUT"
-        )
+        logger.exception("CLOUDFLARE IMAGE GENERATION TIMED OUT")
 
         raise HTTPException(
             status_code=504,
@@ -268,10 +263,7 @@ async def generate_image(payload: ImageGenerationRequest):
         )
 
     except httpx.RequestError:
-
-        logger.exception(
-            "CLOUDFLARE IMAGE API CONNECTION FAILED"
-        )
+        logger.exception("CLOUDFLARE IMAGE API CONNECTION FAILED")
 
         raise HTTPException(
             status_code=502,
@@ -279,16 +271,12 @@ async def generate_image(payload: ImageGenerationRequest):
         )
 
     except Exception:
-
-        logger.exception(
-            "JULLIX IMAGE GENERATION FAILED"
-        )
+        logger.exception("JULLIX IMAGE GENERATION FAILED")
 
         raise HTTPException(
             status_code=502,
             detail="JULLIX could not generate that image. Please try another prompt."
         )
-
 
 # ==========================================
 # DOCUMENT READING
@@ -299,12 +287,10 @@ def extract_document_text(filename: str, data: bytes) -> str:
     extension = filename.lower().rsplit(".", 1)[-1]
 
     try:
-
         if extension == "txt":
             return data.decode("utf-8-sig")[:MAX_DOCUMENT_TEXT]
 
         if extension == "pdf":
-
             reader = PdfReader(BytesIO(data))
 
             if reader.is_encrypted:
@@ -320,7 +306,6 @@ def extract_document_text(filename: str, data: bytes) -> str:
             return "\n".join(text_parts)[:MAX_DOCUMENT_TEXT]
 
         if extension == "docx":
-
             document = Document(BytesIO(data))
 
             paragraphs = [
@@ -335,7 +320,6 @@ def extract_document_text(filename: str, data: bytes) -> str:
         raise
 
     except Exception as exc:
-
         logger.exception("DOCUMENT EXTRACTION FAILED")
 
         raise ValueError(
@@ -343,7 +327,6 @@ def extract_document_text(filename: str, data: bytes) -> str:
         ) from exc
 
     raise ValueError("Unsupported document format.")
-
 
 # ==========================================
 # FILE VALIDATION AND READING
@@ -389,9 +372,7 @@ async def read_uploaded_files(files):
             )
 
         if extension in allowed_documents:
-
             try:
-
                 extracted = extract_document_text(
                     filename,
                     data
@@ -410,14 +391,12 @@ async def read_uploaded_files(files):
                 )
 
             except ValueError as exc:
-
                 raise HTTPException(
                     status_code=400,
                     detail=str(exc)
                 )
 
         elif extension in allowed_images:
-
             mime_types = {
                 "png": "image/png",
                 "jpg": "image/jpeg",
@@ -439,9 +418,7 @@ async def read_uploaded_files(files):
             })
 
     return document_parts, image_parts
-
-
-# ==========================================
+    # ==========================================
 # LIVE WEB SEARCH
 # ==========================================
 
@@ -485,10 +462,7 @@ def needs_web_search(question: str) -> bool:
 
 def search_web(query: str) -> str:
 
-    logger.info(
-        "JULLIX WEB SEARCH STARTED: %s",
-        query
-    )
+    logger.info("JULLIX WEB SEARCH STARTED: %s", query)
 
     results = DDGS(timeout=15).text(
         query,
@@ -504,7 +478,6 @@ def search_web(query: str) -> str:
         body = item.get("body", "")
 
         if url:
-
             formatted.append(
                 f"Title: {title}\n"
                 f"URL: {url}\n"
@@ -512,11 +485,7 @@ def search_web(query: str) -> str:
             )
 
     if not formatted:
-
-        logger.warning(
-            "WEB SEARCH RETURNED NO RESULTS"
-        )
-
+        logger.warning("WEB SEARCH RETURNED NO RESULTS")
         return ""
 
     logger.info(
@@ -535,10 +504,7 @@ def search_web(query: str) -> str:
 @app.post("/api/chat", response_model=ChatResponse)
 async def chat(request: Request):
 
-    content_type = request.headers.get(
-        "content-type", ""
-    )
-
+    content_type = request.headers.get("content-type", "")
     uploaded_files = []
 
     # --------------------------------------
@@ -550,7 +516,6 @@ async def chat(request: Request):
         if "multipart/form-data" in content_type:
 
             form = await request.form()
-
             raw_messages = form.get("messages")
 
             if not raw_messages:
@@ -573,22 +538,19 @@ async def chat(request: Request):
 
             body = await request.body()
 
-            payload = ChatRequest.model_validate_json(
-                body
-            )
+            payload = ChatRequest.model_validate_json(body)
 
     except HTTPException:
         raise
 
     except Exception:
-
         raise HTTPException(
             status_code=400,
             detail="Invalid chat request."
         )
 
     # --------------------------------------
-    # PROVIDER SETTINGS
+    # AI PROVIDER SETTINGS
     # --------------------------------------
 
     api_key = os.getenv("AI_API_KEY")
@@ -601,14 +563,13 @@ async def chat(request: Request):
     model = os.getenv("AI_MODEL")
 
     if not api_key or not model:
-
         raise HTTPException(
             status_code=503,
             detail="JULLIX AI is not connected to an AI provider yet."
         )
 
     # --------------------------------------
-    # JULLIX PERSONALITY
+    # JULLIX PERSONALITY AND INSTRUCTIONS
     # --------------------------------------
 
     system_prompt = """
@@ -621,6 +582,8 @@ PERSONALITY:
 - Helpful and respectful.
 - Explain difficult things simply.
 - Avoid unnecessarily formal or robotic responses.
+- Give useful, accurate and well-organized answers.
+- Admit uncertainty instead of inventing facts.
 
 DOCUMENT AND IMAGE RULES:
 - Read and analyze any document text provided to you.
@@ -675,7 +638,6 @@ Keep all explanations age-appropriate.
     )
 
     if latest_user_index is None:
-
         raise HTTPException(
             status_code=400,
             detail="A user message is required."
@@ -694,7 +656,6 @@ Keep all explanations age-appropriate.
         latest_text = conversation[latest_user_index]["content"]
 
         if document_parts:
-
             latest_text += (
                 "\n\nPlease read and use the following uploaded files:"
                 + "".join(document_parts)
@@ -712,7 +673,6 @@ Keep all explanations age-appropriate.
             conversation[latest_user_index]["content"] = latest_content
 
         else:
-
             conversation[latest_user_index]["content"] = latest_text
 
         logger.info(
@@ -737,7 +697,7 @@ Keep all explanations age-appropriate.
         latest_question = ""
 
     # --------------------------------------
-    # LIVE SEARCH
+    # LIVE INTERNET SEARCH
     # --------------------------------------
 
     if latest_question and needs_web_search(latest_question):
@@ -775,9 +735,7 @@ Keep all explanations age-appropriate.
 
         except Exception:
 
-            logger.exception(
-                "JULLIX WEB SEARCH FAILED"
-            )
+            logger.exception("JULLIX WEB SEARCH FAILED")
 
             messages.append({
                 "role": "system",
@@ -788,13 +746,13 @@ Keep all explanations age-appropriate.
             })
 
     # --------------------------------------
-    # ADD CONVERSATION
+    # ADD CONVERSATION HISTORY
     # --------------------------------------
 
     messages.extend(conversation)
 
     # --------------------------------------
-    # CONNECT TO OPENROUTER / AI PROVIDER
+    # CONNECT TO AI PROVIDER
     # --------------------------------------
 
     try:
@@ -808,12 +766,10 @@ Keep all explanations age-appropriate.
 
             response = await client.post(
                 f"{base_url}/chat/completions",
-
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json"
                 },
-
                 json={
                     "model": model,
                     "messages": messages,
@@ -830,9 +786,7 @@ Keep all explanations age-appropriate.
             if not isinstance(reply, str) or not reply.strip():
                 raise ValueError("Empty AI response")
 
-            logger.info(
-                "JULLIX AI RESPONSE COMPLETED"
-            )
+            logger.info("JULLIX AI RESPONSE COMPLETED")
 
             return ChatResponse(
                 reply=reply.strip()
@@ -856,9 +810,7 @@ Keep all explanations age-appropriate.
 
     except httpx.RequestError:
 
-        logger.exception(
-            "AI PROVIDER CONNECTION FAILED"
-        )
+        logger.exception("AI PROVIDER CONNECTION FAILED")
 
         raise HTTPException(
             status_code=502,
@@ -867,15 +819,669 @@ Keep all explanations age-appropriate.
 
     except Exception:
 
-        logger.exception(
-            "JULLIX CHAT ERROR"
-        )
+        logger.exception("JULLIX CHAT ERROR")
 
         raise HTTPException(
             status_code=502,
             detail="JULLIX AI could not complete that request."
         )
+        # ==========================================
+# JULLIX AI 3.0 - DATABASE CONFIGURATION
+# ==========================================
+
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+
+JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "").strip()
+
+JWT_ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
+
+password_hasher = PasswordHash.recommended()
 
 
+def normalize_database_url(url: str) -> str:
+
+    if url.startswith("postgres://"):
+        return url.replace(
+            "postgres://",
+            "postgresql+psycopg://",
+            1
+        )
+
+    if url.startswith("postgresql://"):
+        return url.replace(
+            "postgresql://",
+            "postgresql+psycopg://",
+            1
+        )
+
+    return url
 
 
+class DatabaseBase(DeclarativeBase):
+    pass
+
+
+class UserRecord(DatabaseBase):
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True,
+        index=True
+    )
+
+    email: Mapped[str] = mapped_column(
+        String(255),
+        unique=True,
+        index=True,
+        nullable=False
+    )
+
+    password_hash: Mapped[str] = mapped_column(
+        String(500),
+        nullable=False
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class ConversationRecord(DatabaseBase):
+
+    __tablename__ = "conversations"
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True,
+        index=True
+    )
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(200),
+        default="New Chat"
+    )
+
+    messages: Mapped[str] = mapped_column(
+        Text,
+        nullable=False
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+
+engine = None
+SessionLocal = None
+
+if DATABASE_URL:
+
+    database_url = normalize_database_url(DATABASE_URL)
+
+    engine = create_engine(
+        database_url,
+        pool_pre_ping=True,
+        pool_recycle=300
+    )
+
+    SessionLocal = sessionmaker(
+        bind=engine,
+        autoflush=False,
+        autocommit=False
+    )
+
+
+def get_database():
+
+    if SessionLocal is None:
+        raise HTTPException(
+            status_code=503,
+            detail="The JULLIX database is not configured."
+        )
+
+    database = SessionLocal()
+
+    try:
+        yield database
+
+    finally:
+        database.close()
+
+
+@app.on_event("startup")
+def initialize_database():
+
+    if engine is None:
+        logger.warning(
+            "JULLIX DATABASE NOT CONFIGURED"
+        )
+        return
+
+    try:
+
+        DatabaseBase.metadata.create_all(
+            bind=engine
+        )
+
+        logger.info(
+            "JULLIX DATABASE INITIALIZED"
+        )
+
+    except Exception:
+
+        logger.exception(
+            "JULLIX DATABASE INITIALIZATION FAILED"
+        )
+
+        raise
+
+
+# ==========================================
+# AUTHENTICATION MODELS
+# ==========================================
+
+class RegisterRequest(BaseModel):
+
+    email: str = Field(
+        min_length=5,
+        max_length=255
+    )
+
+    password: str = Field(
+        min_length=8,
+        max_length=128
+    )
+
+
+class LoginRequest(BaseModel):
+
+    email: str = Field(
+        min_length=5,
+        max_length=255
+    )
+
+    password: str = Field(
+        min_length=1,
+        max_length=128
+    )
+
+
+class ConversationCreateRequest(BaseModel):
+
+    title: str = Field(
+        default="New Chat",
+        min_length=1,
+        max_length=200
+    )
+
+    messages: list[dict] = Field(
+        min_length=1,
+        max_length=100
+    )
+
+
+# ==========================================
+# PASSWORD AND TOKEN HELPERS
+# ==========================================
+
+def hash_password(password: str) -> str:
+
+    return password_hasher.hash(password)
+
+
+def verify_password(
+    password: str,
+    stored_hash: str
+) -> bool:
+
+    try:
+
+        return password_hasher.verify(
+            password,
+            stored_hash
+        )
+
+    except Exception:
+
+        return False
+
+
+def create_access_token(user_id: int) -> str:
+
+    if not JWT_SECRET_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Account authentication is not configured."
+        )
+
+    now = datetime.now(timezone.utc)
+
+    expiration = now.timestamp() + (
+        ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    )
+
+    payload = {
+        "sub": str(user_id),
+        "iat": int(now.timestamp()),
+        "exp": int(expiration)
+    }
+
+    return jwt.encode(
+        payload,
+        JWT_SECRET_KEY,
+        algorithm=JWT_ALGORITHM
+    )
+
+
+def get_current_user(
+    authorization: str = Header(default=""),
+    database=Depends(get_database)
+):
+
+    if not JWT_SECRET_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Account authentication is not configured."
+        )
+
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="Please log in to continue."
+        )
+
+    token = authorization.split(" ", 1)[1].strip()
+
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid access token."
+        )
+
+    try:
+
+        payload = jwt.decode(
+            token,
+            JWT_SECRET_KEY,
+            algorithms=[JWT_ALGORITHM]
+        )
+
+        user_id = int(payload.get("sub", ""))
+
+    except (JWTError, ValueError, TypeError):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Your session has expired. Please log in again."
+        )
+
+    user = database.get(
+        UserRecord,
+        user_id
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Account not found."
+        )
+
+    return user
+
+
+# ==========================================
+# USER REGISTRATION
+# ==========================================
+
+@app.post("/api/auth/register")
+def register(
+    payload: RegisterRequest,
+    database=Depends(get_database)
+):
+
+    if not JWT_SECRET_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Account authentication is not configured."
+        )
+
+    try:
+
+        validated = validate_email(
+            payload.email,
+            check_deliverability=False
+        )
+
+        email = validated.normalized.lower()
+
+    except EmailNotValidError:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Please enter a valid email address."
+        )
+
+    existing_user = database.scalar(
+        select(UserRecord).where(
+            UserRecord.email == email
+        )
+    )
+
+    if existing_user:
+
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists."
+        )
+
+    user = UserRecord(
+        email=email,
+        password_hash=hash_password(
+            payload.password
+        )
+    )
+
+    try:
+
+        database.add(user)
+        database.commit()
+        database.refresh(user)
+
+    except Exception:
+
+        database.rollback()
+
+        logger.exception(
+            "JULLIX USER REGISTRATION FAILED"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not create your account. Please try again."
+        )
+
+    token = create_access_token(user.id)
+
+    return {
+        "status": "success",
+        "message": "Your JULLIX account has been created.",
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": user.id,
+            "email": user.email
+        }
+    }
+
+
+# ==========================================
+# USER LOGIN
+# ==========================================
+
+@app.post("/api/auth/login")
+def login(
+    payload: LoginRequest,
+    database=Depends(get_database)
+):
+
+    if not JWT_SECRET_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="Account authentication is not configured."
+        )
+
+    email = payload.email.strip().lower()
+
+    user = database.scalar(
+        select(UserRecord).where(
+            UserRecord.email == email
+        )
+    )
+
+    if not user or not verify_password(
+        payload.password,
+        user.password_hash
+    ):
+
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect email or password."
+        )
+
+    token = create_access_token(user.id)
+
+    return {
+        "status": "success",
+        "message": "Login successful.",
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "id": user.id,
+            "email": user.email
+        }
+    }
+
+
+# ==========================================
+# CURRENT USER ACCOUNT
+# ==========================================
+
+@app.get("/api/auth/me")
+def get_my_account(
+    user=Depends(get_current_user)
+):
+
+    return {
+        "id": user.id,
+        "email": user.email,
+        "created_at": (
+            user.created_at.isoformat()
+            if user.created_at
+            else None
+        )
+    }
+
+
+# ==========================================
+# SAVE A CONVERSATION
+# ==========================================
+
+@app.post("/api/conversations")
+def save_conversation(
+    payload: ConversationCreateRequest,
+    user=Depends(get_current_user),
+    database=Depends(get_database)
+):
+
+    safe_messages = []
+
+    for message in payload.messages:
+
+        if not isinstance(message, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid conversation message."
+            )
+
+        role = message.get("role")
+        content = message.get("content")
+
+        if role not in ("user", "assistant"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid message role."
+            )
+
+        if not isinstance(content, str):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid message content."
+            )
+
+        if len(content) > 12000:
+            raise HTTPException(
+                status_code=400,
+                detail="A conversation message is too long."
+            )
+
+        safe_messages.append({
+            "role": role,
+            "content": content
+        })
+
+    now = datetime.now(timezone.utc)
+
+    conversation = ConversationRecord(
+        user_id=user.id,
+        title=payload.title.strip() or "New Chat",
+        messages=json.dumps(safe_messages),
+        created_at=now,
+        updated_at=now
+    )
+
+    try:
+
+        database.add(conversation)
+        database.commit()
+        database.refresh(conversation)
+
+    except Exception:
+
+        database.rollback()
+
+        logger.exception(
+            "JULLIX CONVERSATION SAVE FAILED"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save this conversation."
+        )
+
+    return {
+        "status": "success",
+        "conversation": {
+            "id": conversation.id,
+            "title": conversation.title,
+            "messages": safe_messages,
+            "created_at": conversation.created_at.isoformat(),
+            "updated_at": conversation.updated_at.isoformat()
+        }
+    }
+
+
+# ==========================================
+# LOAD SAVED CONVERSATIONS
+# ==========================================
+
+@app.get("/api/conversations")
+def get_conversations(
+    user=Depends(get_current_user),
+    database=Depends(get_database)
+):
+
+    records = database.scalars(
+        select(ConversationRecord)
+        .where(
+            ConversationRecord.user_id == user.id
+        )
+        .order_by(
+            ConversationRecord.updated_at.desc()
+        )
+    ).all()
+
+    conversations = []
+
+    for record in records:
+
+        try:
+            messages = json.loads(record.messages)
+
+            if not isinstance(messages, list):
+                messages = []
+
+        except (json.JSONDecodeError, TypeError):
+            messages = []
+
+        conversations.append({
+            "id": record.id,
+            "title": record.title,
+            "messages": messages,
+            "created_at": (
+                record.created_at.isoformat()
+                if record.created_at
+                else None
+            ),
+            "updated_at": (
+                record.updated_at.isoformat()
+                if record.updated_at
+                else None
+            )
+        })
+
+    return {
+        "status": "success",
+        "conversations": conversations
+    }
+
+
+# ==========================================
+# DELETE A SAVED CONVERSATION
+# ==========================================
+
+@app.delete("/api/conversations/{conversation_id}")
+def delete_conversation(
+    conversation_id: int,
+    user=Depends(get_current_user),
+    database=Depends(get_database)
+):
+
+    conversation = database.scalar(
+        select(ConversationRecord).where(
+            ConversationRecord.id == conversation_id,
+            ConversationRecord.user_id == user.id
+        )
+    )
+
+    if not conversation:
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found."
+        )
+
+    try:
+
+        database.delete(conversation)
+        database.commit()
+
+    except Exception:
+
+        database.rollback()
+
+        logger.exception(
+            "JULLIX CONVERSATION DELETE FAILED"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not delete this conversation."
+        )
+
+    return {
+        "status": "success",
+        "message": "Conversation deleted."
+    }
