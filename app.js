@@ -429,16 +429,32 @@ function addMessage(role, content, pending = false) {
 // IMAGE GENERATION
 // ==========================================
 
+
 function extractImagePrompt(text) {
+  const cleaned = text.trim();
+
   const patterns = [
-    /^(?:please\s+)?(?:generate|create|make|draw|design|render)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration|artwork|drawing|poster|logo|graphic|portrait|wallpaper)\s*(?:of|showing|about|for)?\s*(.+)$/i,
-    /^(?:please\s+)?(?:show|give)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo)\s+(?:of\s+)?(.+)$/i,
-    /^i\s+(?:want|need)\s+(?:an?\s+)?(?:image|picture|photo)\s+(?:of\s+)?(.+)$/i
+    // Generate, create, draw, design, illustrate, paint, etc.
+    /^(?:please\s+)?(?:can you\s+|could you\s+|would you\s+)?(?:generate|create|make|draw|design|render|illustrate|paint|produce|craft)\s+(?:me\s+)?(?:(?:an?|the)\s+)?(?:(?:image|picture|photo|illustration|artwork|drawing|poster|logo|graphic|portrait|wallpaper|visual|banner)\s+)?(?:of|showing|featuring|for|with)?\s*(.+?)(?:\s+please)?[.!?]*$/i,
+
+    // Show or give me an image
+    /^(?:please\s+)?(?:show|give|find)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration)\s+(?:of\s+)?(.+?)[.!?]*$/i,
+
+    // I want/need an image
+    /^i\s+(?:want|need|would like)\s+(?:you\s+to\s+)?(?:(?:generate|create|make|draw|design)\s+)?(?:(?:an?|a)\s+)?(?:(?:image|picture|photo|illustration|artwork|drawing|logo|poster)\s+)?(?:of|showing|featuring|for)?\s*(.+?)[.!?]*$/i,
+
+    // Can you make me a picture?
+    /^(?:can|could|would)\s+you\s+(?:please\s+)?(?:make|create|generate|draw|design|illustrate|paint)\s+(?:me\s+)?(?:an?\s+)?(?:(?:image|picture|photo|illustration|artwork|logo|poster)\s+)?(?:of|showing|featuring|for)?\s*(.+?)[.!?]*$/i,
+
+    // Create a visual of...
+    /^(?:please\s+)?(?:visualise|visualize|depict|sketch)\s+(.+?)[.!?]*$/i
   ];
 
   for (const pattern of patterns) {
-    const match = text.trim().match(pattern);
-    if (match) return match[1].trim();
+    const match = cleaned.match(pattern);
+    if (match && match[1]?.trim()) {
+      return match[1].trim();
+    }
   }
 
   return null;
