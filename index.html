@@ -1,4 +1,3 @@
-
 <!doctype html>
 <html lang="en">
 <head>
@@ -16,7 +15,6 @@
 <body>
 <div class="app-shell">
 
-  <!-- SIDEBAR -->
   <aside class="sidebar" id="sidebar">
 
     <a class="brand" href="#" aria-label="JULLIX AI home">
@@ -36,7 +34,6 @@
       </button>
     </nav>
 
-    <!-- SAVED CONVERSATIONS -->
     <section class="chat-history-section">
       <p class="nav-label">RECENT CHATS</p>
       <div id="chatHistory" class="chat-history">
@@ -66,10 +63,10 @@
     </div>
   </aside>
 
-  <!-- MAIN CHAT -->
   <main class="main">
 
     <header class="topbar">
+
       <button
         class="icon-btn menu-btn"
         id="menuBtn"
@@ -84,16 +81,26 @@
         <span class="model-tag">Preview</span>
       </div>
 
-      <button
-        class="icon-btn"
-        id="installBtn"
-        type="button"
-        hidden>
-        ↓ Install app
-      </button>
+      <div class="topbar-actions">
+
+        <button
+          id="accountBtn"
+          class="account-button"
+          type="button">
+          Login / Sign Up
+        </button>
+
+        <button
+          class="icon-btn"
+          id="installBtn"
+          type="button"
+          hidden>
+          ↓ Install app
+        </button>
+
+      </div>
     </header>
 
-    <!-- CHAT AREA -->
     <section class="chat-area" id="chatArea">
 
       <div class="welcome" id="welcome">
@@ -115,6 +122,7 @@
         </p>
 
         <div class="suggestions">
+
           <button
             class="suggestion"
             type="button"
@@ -142,6 +150,7 @@
             data-prompt="Help me understand and fix this code">
             ⌘ <span>Work with code</span><b>↗</b>
           </button>
+
         </div>
       </div>
 
@@ -153,7 +162,6 @@
 
     </section>
 
-    <!-- MESSAGE COMPOSER -->
     <footer class="composer-wrap">
 
       <form class="composer" id="chatForm">
@@ -174,6 +182,7 @@
         <div class="composer-bottom">
 
           <div class="composer-tools">
+
             <label
               class="attach-btn"
               for="fileInput"
@@ -191,6 +200,7 @@
             <span class="sparkle">✦</span>
             <span>JULLIX AI</span>
             <span class="secure-label">Private session</span>
+
           </div>
 
           <button
@@ -218,4 +228,3 @@
 <script src="app.js"></script>
 </body>
 </html>
-
