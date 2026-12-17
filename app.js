@@ -431,24 +431,31 @@ function addMessage(role, content, pending = false) {
 
 
 function extractImagePrompt(text) {
-  const cleaned = text.trim();
+  const cleaned = text.trim().replace(/\s+/g, " ");
+
+  const action = "(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict)";
+  const subject = "(.+?)";
 
   const patterns = [
-    // Generate, create, draw, design, illustrate, paint, etc.
-    /^(?:please\s+)?(?:can you\s+|could you\s+|would you\s+)?(?:generate|create|make|draw|design|render|illustrate|paint|produce|craft)\s+(?:me\s+)?(?:(?:an?|the)\s+)?(?:(?:image|picture|photo|illustration|artwork|drawing|poster|logo|graphic|portrait|wallpaper|visual|banner)\s+)?(?:of|showing|featuring|for|with)?\s*(.+?)(?:\s+please)?[.!?]*$/i,
-
-    // Show or give me an image
-    /^(?:please\s+)?(?:show|give|find)\s+(?:me\s+)?(?:an?\s+)?(?:image|picture|photo|illustration)\s+(?:of\s+)?(.+?)[.!?]*$/i,
-
-    // I want/need an image
-    /^i\s+(?:want|need|would like)\s+(?:you\s+to\s+)?(?:(?:generate|create|make|draw|design)\s+)?(?:(?:an?|a)\s+)?(?:(?:image|picture|photo|illustration|artwork|drawing|logo|poster)\s+)?(?:of|showing|featuring|for)?\s*(.+?)[.!?]*$/i,
-
-    // Can you make me a picture?
-    /^(?:can|could|would)\s+you\s+(?:please\s+)?(?:make|create|generate|draw|design|illustrate|paint)\s+(?:me\s+)?(?:an?\s+)?(?:(?:image|picture|photo|illustration|artwork|logo|poster)\s+)?(?:of|showing|featuring|for)?\s*(.+?)[.!?]*$/i,
-
-    // Create a visual of...
-    /^(?:please\s+)?(?:visualise|visualize|depict|sketch)\s+(.+?)[.!?]*$/i
+    new RegExp(
+      `^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+(?:(?:please|help\\s+me\\s+to?)\\s+)?)?${action}\\s+(?:me\\s+)?(?:(?:an?|the)\\s+)?(?:(?:image|picture|photo|illustration|artwork|drawing|poster|logo|graphic|portrait|wallpaper|visual|banner|icon|thumbnail)\\s+(?:(?:of|showing|featuring|about)\\s+)?)?${subject}[.!?]*$`,
+      "i"
+    ),
+    /^(?:i\s+)?(?:want|need|would like|wish)\s+(?:you\s+to\s+)?(?:please\s+)?(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict)\s+(.+?)[.!?]*$/i
   ];
+
+  for (const pattern of patterns) {
+    const match = cleaned.match(pattern);
+
+    if (match) {
+      return (match[1] || match[2] || "").trim()
+        .replace(/^(?:of|showing|featuring)\s+/i, "")
+        .replace(/[.!?]+$/, "");
+    }
+  }
+
+  return null;
+}
 
   for (const pattern of patterns) {
     const match = cleaned.match(pattern);
