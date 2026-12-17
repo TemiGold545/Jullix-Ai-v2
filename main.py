@@ -1306,53 +1306,6 @@ def save_conversation(
     user=Depends(get_current_user),
     database=Depends(get_database)
 ):
-    @app.put("/api/conversations/{conversation_id}")
-def update_conversation(
-    conversation_id: str,
-    payload: ConversationCreateRequest,
-    current_user: UserRecord = Depends(get_current_user),
-):
-    if database is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Database is not configured."
-        )
-
-    with SessionLocal() as db:
-        conversation = db.get(
-            ConversationRecord,
-            conversation_id
-        )
-
-        if not conversation:
-            raise HTTPException(
-                status_code=404,
-                detail="Conversation not found."
-            )
-
-        if conversation.user_id != current_user.id:
-            raise HTTPException(
-                status_code=403,
-                detail="You cannot update this conversation."
-            )
-
-        conversation.title = payload.title[:100]
-        conversation.messages = json.dumps(
-            payload.messages,
-            ensure_ascii=False
-        )
-        conversation.updated_at = datetime.now(timezone.utc)
-
-        db.commit()
-        db.refresh(conversation)
-
-        return {
-            "id": conversation.id,
-            "title": conversation.title,
-            "messages": json.loads(conversation.messages),
-            "updated_at": conversation.updated_at.isoformat()
-        }
-
     safe_messages = []
 
     for message in payload.messages:
@@ -1429,7 +1382,86 @@ def update_conversation(
         }
     }
 
+@app.put("/api/conversations/{conversation_id}")
+def update_conversation(
+    conversation_id: str,
+    payload: ConversationCreateRequest,
+    user=Depends(get_current_user),
+    database=Depends(get_database)
+):
+    conversation = database.get(
+        ConversationRecord,
+        conversation_id
+    )
 
+    if not conversation:
+        raise HTTPException(
+            status_code=404,
+            detail="Conversation not found."
+        )
+
+    if conversation.user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot update this conversation."
+        )
+
+    safe_messages = []
+
+    for message in payload.messages:
+        if not isinstance(message, dict):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid conversation message."
+            )
+
+        role = message.get("role")
+        content = message.get("content")
+
+        if role not in ("user", "assistant"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid message role."
+            )
+
+        if not isinstance(content, str) or len(content) > 12000:
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid message content."
+            )
+
+        safe_messages.append({
+            "role": role,
+            "content": content
+        })
+
+    conversation.title = payload.title.strip()[:100] or "New Chat"
+    conversation.messages = json.dumps(
+        safe_messages,
+        ensure_ascii=False
+    )
+    conversation.updated_at = datetime.now(timezone.utc)
+
+    try:
+        database.commit()
+        database.refresh(conversation)
+    except Exception:
+        database.rollback()
+        logger.exception("JULLIX CONVERSATION UPDATE FAILED")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not update this conversation."
+        )
+
+    return {
+        "status": "success",
+        "conversation": {
+            "id": conversation.id,
+            "title": conversation.title,
+            "messages": safe_messages,
+            "updated_at": conversation.updated_at.isoformat()
+        }
+    }
 # ==========================================
 # LOAD SAVED CONVERSATIONS
 # ==========================================
