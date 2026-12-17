@@ -390,6 +390,7 @@ function startNewChat() {
 }
 
 const newChatButton = $("newChat");
+
 if (newChatButton) {
   newChatButton.type = "button";
   newChatButton.addEventListener("click", startNewChat);
@@ -464,12 +465,14 @@ function showGeneratedImage(bubble, imageData, prompt) {
     : `data:image/png;base64,${imageData}`;
 
   const caption = document.createElement("p");
+  caption.className = "generated-image-caption";
   caption.textContent = "Here is your generated image:";
 
   const download = document.createElement("a");
   download.href = image.src;
   download.download = "jullix-generated-image.png";
-  download.textContent = "Download image";
+  download.textContent = "↓ Download Image";
+  download.className = "generated-image-download";
 
   bubble.replaceChildren(caption, image, download);
   bubble.classList.remove("pending");
@@ -680,19 +683,24 @@ if (form) {
 // ==========================================
 
 function createAccountUI() {
-  if ($("accountBtn")) return;
+  // Use the account button already placed in the top bar by index.html.
+  let button = $("accountBtn");
 
-  const button = document.createElement("button");
-  button.id = "accountBtn";
-  button.type = "button";
-  button.textContent = "Login / Sign up";
-  button.className = "account-button";
+  // Create one only if it is missing.
+  if (!button) {
+    button = document.createElement("button");
+    button.id = "accountBtn";
+    button.type = "button";
+    button.className = "account-button";
+    button.textContent = "Login / Sign up";
 
-  const parent = sidebar || document.body;
-  parent.appendChild(button);
+    const parent = sidebar || document.body;
+    parent.appendChild(button);
+  }
 
   const modal = document.createElement("div");
   modal.id = "authModal";
+  modal.className = "auth-modal";
   modal.hidden = true;
 
   modal.innerHTML = `
@@ -727,14 +735,22 @@ function createAccountUI() {
     modal.hidden = true;
   });
 
+  modal.addEventListener("click", event => {
+    if (event.target === modal) modal.hidden = true;
+  });
+
   $("authSwitch").addEventListener("click", () => {
     mode = mode === "login" ? "register" : "login";
+
     $("authTitle").textContent =
       mode === "login" ? "Login to JULLIX" : "Create your JULLIX account";
+
     $("authSubmit").textContent =
       mode === "login" ? "Login" : "Register";
+
     $("authSwitch").textContent =
       mode === "login" ? "Create a new account" : "I already have an account";
+
     $("authError").textContent = "";
   });
 
@@ -884,8 +900,3 @@ if (getToken()) {
       updateAccountButton();
     });
 }
-
-
-
-
-
