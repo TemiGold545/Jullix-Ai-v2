@@ -470,7 +470,6 @@ function addMessage(role, content, pending = false) {
 // IMAGE GENERATION
 // ==========================================
 
-
 function extractImagePrompt(text) {
   const cleaned = safeString(text)
     .trim()
@@ -480,39 +479,69 @@ function extractImagePrompt(text) {
 
   if (!cleaned) return null;
 
-  const actions =
-    /^(?:please\s+)?(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict|produce|craft)\s+/i;
-
   const imageWords =
-    /\b(?:image|images|picture|pictures|photo|photos|photograph|photographs|illustration|illustrations|artwork|drawing|drawings|painting|paintings|poster|posters|logo|logos|graphic|graphics|portrait|portraits|wallpaper|wallpapers|visual|banner|icon|thumbnail|avatar)\b/i;
+    "(?:image|images|picture|pictures|photo|photos|photograph|photographs|illustration|illustrations|artwork|drawing|drawings|painting|paintings|poster|posters|logo|logos|graphic|graphics|portrait|portraits|wallpaper|wallpapers|visual|banner|icon|thumbnail|avatar)";
 
-  let remaining = cleaned.replace(actions, "").trim();
+  const actions =
+    "(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict|produce|craft)";
 
-  if (!remaining) return null;
+  const subject = "(.+?)";
 
-  remaining = remaining.replace(/^me\s+/i, "");
-  remaining = remaining.replace(/^an?\s+/i, "");
+  const patterns = [
+    // Generate an image of a cat.
+    new RegExp(
+      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about|with)\\s+${subject}$`,
+      "i"
+    ),
 
-  if (!imageWords.test(remaining)) return null;
+    // Generate a cat image.
+    new RegExp(
+      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${subject}\\s+${imageWords}$`,
+      "i"
+    ),
 
-  // Remove the image-type word but preserve the full description.
-  const imageMatch = remaining.match(imageWords);
+    // Generate a picture of a cat.
+    new RegExp(
+      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+${subject}$`,
+      "i"
+    ),
 
-  if (!imageMatch) return null;
+    // Can you create an image...
+    new RegExp(
+      `^(?:can|could|would)\\s+you\\s+(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
+      "i"
+    ),
 
-  let prompt = (
-    remaining.slice(0, imageMatch.index) +
-    " " +
-    remaining.slice(imageMatch.index + imageMatch[0].length)
-  ).trim();
+    // I want you to create an image...
+    new RegExp(
+      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:you\\s+to\\s+)?(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
+      "i"
+    ),
 
-  prompt = prompt.replace(/^(?:of|showing|featuring|about|with)\s+/i, "");
-  prompt = prompt.replace(/^(?:of|showing|featuring|about|with)\s+/i, "");
-  prompt = prompt.replace(/\s+/g, " ").trim();
+    // I want a picture of a cat.
+    new RegExp(
+      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:to\\s+see\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about)\\s+${subject}$`,
+      "i"
+    ),
 
-  return prompt.length >= 2 ? prompt : null;
-}
+    // Show me a picture of a cat.
+    new RegExp(
+      `^(?:please\\s+)?(?:show|display|produce)\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring)\\s+${subject}$`,
+      "i"
+    ),
 
+    // Visualize a futuristic city.
+    new RegExp(
+      `^(?:please\\s+)?(?:visualize|visualise|depict|sketch)\\s+${subject}$`,
+      "i"
+    ),
+
+    // I would love to see a picture of...
+    new RegExp(
+      `^(?:i would love|i'd love|i would like|i'd like)\\s+to see\\s+(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
+      "i"
+    )
+  ];
 
   for (const pattern of patterns) {
     const match = cleaned.match(pattern);
