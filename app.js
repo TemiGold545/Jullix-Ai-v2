@@ -182,48 +182,78 @@ function saveCurrentConversation() {
   }
 }
 
-async function syncConversation(conversation) {
-  if (!getToken() || !conversation) return;
+// Serialize cloud saves per local conversation. This prevents two quick
+// saves (for example, after the user message and after the AI reply) from
+// both creating separate server conversations.
+const conversationSyncQueues = new Map();
 
-  const payload = {
-    title: conversation.title || "New Chat",
-    messages: conversation.messages || []
-  };
+function syncConversation(conversation) {
+  if (!getToken() || !conversation) return Promise.resolve();
 
-  let result;
+  const localId = conversation.id;
+  const previous = conversationSyncQueues.get(localId) || Promise.resolve();
 
-  if (conversation.serverId) {
-    result = await apiRequest(
-      `/api/conversations/${encodeURIComponent(conversation.serverId)}`,
-      {
-        method: "PUT",
+  const next = previous.catch(() => {}).then(async () => {
+    if (!getToken()) return;
+
+    // Always send the newest locally saved version, not an old snapshot.
+    const latest = getSavedConversations().find(
+      item => item.id === localId
+    );
+
+    if (!latest) return;
+
+    const payload = {
+      title: latest.title || "New Chat",
+      messages: Array.isArray(latest.messages) ? latest.messages : []
+    };
+
+    let result;
+
+    if (latest.serverId) {
+      result = await apiRequest(
+        `/api/conversations/${encodeURIComponent(latest.serverId)}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        }
+      );
+    } else {
+      result = await apiRequest("/api/conversations", {
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
-      }
-    );
-  } else {
-    result = await apiRequest("/api/conversations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    });
-  }
-
-  const saved = result.conversation || result;
-
-  if (saved.id) {
-    conversation.serverId = saved.id;
-
-    const conversations = getSavedConversations();
-    const index = conversations.findIndex(
-      item => item.id === conversation.id
-    );
-
-    if (index !== -1) {
-      conversations[index].serverId = saved.id;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+      });
     }
-  }
+
+    const saved = result.conversation || result;
+
+    if (saved.id) {
+      latest.serverId = saved.id;
+      conversation.serverId = saved.id;
+
+      const conversations = getSavedConversations();
+      const index = conversations.findIndex(
+        item => item.id === localId
+      );
+
+      if (index !== -1) {
+        conversations[index].serverId = saved.id;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
+      }
+    }
+  });
+
+  conversationSyncQueues.set(localId, next);
+
+  next.finally(() => {
+    if (conversationSyncQueues.get(localId) === next) {
+      conversationSyncQueues.delete(localId);
+    }
+  }).catch(() => {});
+
+  return next;
 }
 
 async function loadCloudConversations() {
@@ -242,14 +272,27 @@ async function loadCloudConversations() {
       chat => chat.serverId === item.id || chat.id === item.id
     );
 
+    const cloudMessages = Array.isArray(item.messages)
+      ? item.messages
+      : [];
+
+    // Do not replace a non-empty local conversation with an empty cloud
+    // response. This protects locally available messages from being erased
+    // by an incomplete or damaged server record.
+    const keepLocalMessages =
+      existing &&
+      Array.isArray(existing.messages) &&
+      existing.messages.length > 0 &&
+      cloudMessages.length === 0;
+
     const mapped = {
       id: existing?.id || item.id,
       serverId: item.id,
-      title: item.title || "New Chat",
-      messages: Array.isArray(item.messages) ? item.messages : [],
+      title: item.title || existing?.title || "New Chat",
+      messages: keepLocalMessages ? existing.messages : cloudMessages,
       updatedAt: item.updated_at
         ? new Date(item.updated_at).getTime()
-        : Date.now()
+        : (existing?.updatedAt || Date.now())
     };
 
     if (existing) {
