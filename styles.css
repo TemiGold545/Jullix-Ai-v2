@@ -1207,3 +1207,34 @@ textarea:focus-visible {
     transition-duration: .01ms !important;
   }
 }
+/* STABLE ATTACHMENT PREVIEW */
+
+.composer {
+  width: 100%;
+  min-width: 0;
+}
+
+.attachment-preview {
+  max-height: 110px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  align-items: flex-start;
+}
+
+.attachment-item {
+  flex: 0 1 220px;
+  overflow: hidden;
+}
+
+.attachment-info {
+  overflow: hidden;
+}
+
+.composer textarea {
+  display: block;
+  min-height: 38px;
+}
+
+.send-btn {
+  flex-shrink: 0;
+}
