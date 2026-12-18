@@ -1,4 +1,4 @@
-
+```javascript
 "use strict";
 
 // ==========================================
@@ -210,8 +210,10 @@ async function syncConversation(conversation) {
     });
   }
 
-  if (result.id) {
-    conversation.serverId = result.id;
+  const saved = result.conversation || result;
+
+  if (saved.id) {
+    conversation.serverId = saved.id;
 
     const conversations = getSavedConversations();
     const index = conversations.findIndex(
@@ -219,7 +221,7 @@ async function syncConversation(conversation) {
     );
 
     if (index !== -1) {
-      conversations[index].serverId = result.id;
+      conversations[index].serverId = saved.id;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
     }
   }
@@ -426,41 +428,101 @@ function addMessage(role, content, pending = false) {
 }
 
 // ==========================================
-// IMAGE GENERATION
+// IMPROVED IMAGE GENERATION
 // ==========================================
 
-
 function extractImagePrompt(text) {
-  const cleaned = text.trim().replace(/\s+/g, " ");
+  const cleaned = safeString(text)
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.!?]+$/, "")
+    .trim();
 
-  const action = "(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict)";
+  if (!cleaned) return null;
+
+  const imageWords =
+    "(?:image|images|picture|pictures|photo|photos|photograph|photographs|illustration|illustrations|artwork|drawing|drawings|painting|paintings|poster|posters|logo|logos|graphic|graphics|portrait|portraits|wallpaper|wallpapers|visual|banner|icon|thumbnail|avatar)";
+
+  const actions =
+    "(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict|produce|craft)";
+
   const subject = "(.+?)";
 
   const patterns = [
+    // Generate an image of a cat.
     new RegExp(
-      `^(?:please\\s+)?(?:(?:can|could|would)\\s+you\\s+(?:(?:please|help\\s+me\\s+to?)\\s+)?)?${action}\\s+(?:me\\s+)?(?:(?:an?|the)\\s+)?(?:(?:image|picture|photo|illustration|artwork|drawing|poster|logo|graphic|portrait|wallpaper|visual|banner|icon|thumbnail)\\s+(?:(?:of|showing|featuring|about)\\s+)?)?${subject}[.!?]*$`,
+      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about|with)\\s+${subject}$`,
       "i"
     ),
-    /^(?:i\s+)?(?:want|need|would like|wish)\s+(?:you\s+to\s+)?(?:please\s+)?(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict)\s+(.+?)[.!?]*$/i
+
+    // Generate a cat image.
+    new RegExp(
+      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${subject}\\s+${imageWords}$`,
+      "i"
+    ),
+
+    // Generate a picture of a cat.
+    new RegExp(
+      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+${subject}$`,
+      "i"
+    ),
+
+    // Create a cat.
+    new RegExp(
+      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?${subject}$`,
+      "i"
+    ),
+
+    // Can you create / draw / generate an image...
+    new RegExp(
+      `^(?:can|could|would)\\s+you\\s+(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?(?:${imageWords}\\s+)?(?:of\\s+)?${subject}$`,
+      "i"
+    ),
+
+    // I want you to create an image...
+    new RegExp(
+      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:you\\s+to\\s+)?(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?(?:${imageWords}\\s+)?(?:of\\s+)?${subject}$`,
+      "i"
+    ),
+
+    // I want a picture of a cat.
+    new RegExp(
+      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:to\\s+see\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about)\\s+${subject}$`,
+      "i"
+    ),
+
+    // Show me a picture of a cat.
+    new RegExp(
+      `^(?:please\\s+)?(?:show|display|produce)\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring)\\s+${subject}$`,
+      "i"
+    ),
+
+    // Visualize a futuristic city.
+    new RegExp(
+      `^(?:please\\s+)?(?:visualize|visualise|depict|sketch)\\s+${subject}$`,
+      "i"
+    ),
+
+    // I would love to see a picture of...
+    new RegExp(
+      `^(?:i would love|i'd love|i would like|i'd like)\\s+to see\\s+(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
+      "i"
+    )
   ];
 
   for (const pattern of patterns) {
     const match = cleaned.match(pattern);
 
-    if (match) {
-      return (match[1] || match[2] || "").trim()
-        .replace(/^(?:of|showing|featuring)\s+/i, "")
-        .replace(/[.!?]+$/, "");
-    }
-  }
+    if (match && match[1]) {
+      const prompt = match[1]
+        .trim()
+        .replace(/^(?:of|about|showing|featuring|with)\s+/i, "")
+        .replace(/\s+please$/i, "")
+        .trim();
 
-  return null;
-}
-
-  for (const pattern of patterns) {
-    const match = cleaned.match(pattern);
-    if (match && match[1]?.trim()) {
-      return match[1].trim();
+      if (prompt.length >= 2) {
+        return prompt;
+      }
     }
   }
 
@@ -476,7 +538,9 @@ async function requestGeneratedImage(prompt) {
 }
 
 function showGeneratedImage(bubble, imageData, prompt) {
-  if (!imageData) throw new Error("No image was returned.");
+  if (!imageData) {
+    throw new Error("No image was returned.");
+  }
 
   const image = document.createElement("img");
   image.className = "generated-image";
@@ -623,6 +687,7 @@ if (form) {
 
       if (imagePrompt) {
         pending.textContent = "JULLIX is creating your image...";
+
         const result = await requestGeneratedImage(imagePrompt);
 
         if (!result.image_data) {
@@ -651,6 +716,7 @@ if (form) {
               : {},
             body: data
           });
+
         } else {
           response = await fetch(`${API_BASE}/api/chat`, {
             method: "POST",
@@ -706,10 +772,8 @@ if (form) {
 // ==========================================
 
 function createAccountUI() {
-  // Use the account button already placed in the top bar by index.html.
   let button = $("accountBtn");
 
-  // Create one only if it is missing.
   if (!button) {
     button = document.createElement("button");
     button.id = "accountBtn";
@@ -862,7 +926,7 @@ document.querySelectorAll(".suggestion").forEach(button => {
   });
 });
 
-// Remove old tool navigation: JULLIX is chat-first.
+// Keep JULLIX chat-focused.
 document.querySelectorAll(".tool").forEach(button => {
   button.hidden = true;
 });
@@ -923,3 +987,4 @@ if (getToken()) {
       updateAccountButton();
     });
 }
+```
