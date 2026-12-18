@@ -1,4 +1,4 @@
-```javascript
+
 "use strict";
 
 // ==========================================
@@ -26,7 +26,6 @@ const attachmentPreview = $("attachmentPreview");
 let history = [];
 let activeConversationId = null;
 let selectedFiles = [];
-let activeFiles = [];
 let deferredInstall = null;
 
 const ALLOWED_EXTENSIONS = [
@@ -328,7 +327,6 @@ function openConversation(id) {
       }))
     : [];
 
-  activeFiles = [];
   clearSelectedFiles();
   messagesEl.replaceChildren();
 
@@ -377,7 +375,6 @@ async function deleteConversation(id) {
 
 function startNewChat() {
   history = [];
-  activeFiles = [];
   activeConversationId = null;
 
   messagesEl.replaceChildren();
@@ -428,7 +425,7 @@ function addMessage(role, content, pending = false) {
 }
 
 // ==========================================
-// IMPROVED IMAGE GENERATION
+// IMAGE GENERATION
 // ==========================================
 
 function extractImagePrompt(text) {
@@ -467,21 +464,15 @@ function extractImagePrompt(text) {
       "i"
     ),
 
-    // Create a cat.
+    // Can you create an image...
     new RegExp(
-      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?${subject}$`,
-      "i"
-    ),
-
-    // Can you create / draw / generate an image...
-    new RegExp(
-      `^(?:can|could|would)\\s+you\\s+(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?(?:${imageWords}\\s+)?(?:of\\s+)?${subject}$`,
+      `^(?:can|could|would)\\s+you\\s+(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
       "i"
     ),
 
     // I want you to create an image...
     new RegExp(
-      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:you\\s+to\\s+)?(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?(?:${imageWords}\\s+)?(?:of\\s+)?${subject}$`,
+      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:you\\s+to\\s+)?(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
       "i"
     ),
 
@@ -580,6 +571,7 @@ function renderSelectedFiles() {
     item.className = "attachment-item";
 
     const info = document.createElement("span");
+    info.className = "attachment-info";
     info.textContent =
       `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
 
@@ -619,12 +611,12 @@ if (fileInput) {
         continue;
       }
 
-      if (selectedFiles.length + activeFiles.length >= MAX_FILES) {
+      if (selectedFiles.length >= MAX_FILES) {
         alert("You can attach a maximum of 5 files.");
         break;
       }
 
-      const duplicate = [...selectedFiles, ...activeFiles].some(
+      const duplicate = selectedFiles.some(
         item => item.name === file.name && item.size === file.size
       );
 
@@ -645,6 +637,26 @@ if (input) {
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 160) + "px";
   });
+
+  // Enter sends the message.
+  // Shift + Enter inserts a new line.
+  input.addEventListener("keydown", event => {
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.isComposing
+    ) {
+      event.preventDefault();
+
+      if (form && !sendBtn?.disabled) {
+        if (sendBtn) {
+          form.requestSubmit(sendBtn);
+        } else {
+          form.requestSubmit();
+        }
+      }
+    }
+  });
 }
 
 if (form) {
@@ -652,7 +664,9 @@ if (form) {
     event.preventDefault();
 
     const text = input.value.trim();
-    const filesToSend = [...activeFiles, ...selectedFiles];
+
+    // Only files selected for this message are sent.
+    const filesToSend = [...selectedFiles];
 
     if (sendBtn?.disabled || (!text && !filesToSend.length)) return;
 
@@ -746,8 +760,10 @@ if (form) {
         content: assistantReply
       });
 
-      activeFiles = filesToSend.slice();
+      // Clear attachments after successful sending.
+      // They will not be attached to the next message.
       clearSelectedFiles();
+
       saveCurrentConversation();
 
     } catch (error) {
@@ -757,6 +773,8 @@ if (form) {
         "JULLIX could not complete your request: " + error.message;
 
       pending.classList.remove("pending");
+
+      // Remove the failed user message from saved chat history.
       history.pop();
       saveCurrentConversation();
 
@@ -987,4 +1005,3 @@ if (getToken()) {
       updateAccountButton();
     });
 }
-```
