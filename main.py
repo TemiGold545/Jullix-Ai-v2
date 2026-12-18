@@ -65,7 +65,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=frontend_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"]
 )
 
@@ -1493,6 +1493,12 @@ def get_conversations(
                 messages = []
 
         except (json.JSONDecodeError, TypeError):
+            # Keep the conversation record visible, but log damaged message data.
+            # Do not modify or overwrite the stored database value here.
+            logger.exception(
+                "INVALID MESSAGE JSON FOR CONVERSATION ID %s",
+                record.id
+            )
             messages = []
 
         conversations.append({
