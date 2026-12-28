@@ -81,7 +81,7 @@ GEMINI_API_KEY = os.getenv(
 
 GEMINI_MODEL = os.getenv(
     "GEMINI_MODEL",
-    "gemini-helium"
+    "gemini-2.5-flash"
 ).strip()
 
 GEMINI_BASE_URL = os.getenv(
@@ -515,6 +515,58 @@ async def request_ai_provider(
     model,
     messages
 ):
+    if not api_key:
+        raise ValueError("Provider API key is missing.")
+
+    if not base_url or not base_url.startswith("https://"):
+        raise ValueError("Provider URL must be a valid HTTPS URL.")
+
+    if not model:
+        raise ValueError("Provider model ID is missing.")
+
+    endpoint = f"{base_url.rstrip('/')}/chat/completions"
+
+    response = await client.post(
+        endpoint,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        },
+        json={
+            "model": model,
+            "messages": messages,
+            "temperature": 0.7
+        }
+    )
+
+    if response.is_error:
+        logger.error(
+            "AI PROVIDER ERROR: HTTP %s - %s",
+            response.status_code,
+            response.text[:2000]
+        )
+        response.raise_for_status()
+
+    data = response.json()
+
+    choices = data.get("choices", [])
+
+    if not choices:
+        raise ValueError("AI provider returned no choices.")
+
+    reply = choices[0].get("message", {}).get("content")
+
+    if isinstance(reply, list):
+        reply = "".join(
+            part.get("text", "")
+            for part in reply
+            if isinstance(part, dict)
+        )
+
+    if not isinstance(reply, str) or not reply.strip():
+        raise ValueError("AI provider returned an empty response.")
+
+    return reply.strip()
 
     response = await client.post(
         f"{base_url}/chat/completions",
