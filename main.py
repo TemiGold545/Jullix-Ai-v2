@@ -121,6 +121,10 @@ class LoginRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
 class ConversationCreateRequest(BaseModel):
     title: str = Field(default="New Chat", min_length=1, max_length=200)
     messages: list[dict] = Field(min_length=1, max_length=100)
@@ -1110,6 +1114,34 @@ def get_my_account(user=Depends(get_current_user)):
         "email": user.email,
         "created_at": user.created_at.isoformat() if user.created_at else None
     }
+
+
+@app.delete("/api/auth/account")
+def delete_my_account(
+    payload: DeleteAccountRequest,
+    user=Depends(get_current_user),
+    database=Depends(get_database)
+):
+    if not verify_password(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="The password you entered is incorrect.")
+
+    try:
+        # Explicitly remove conversations before the account so deletion works
+        # even when database-level ON DELETE CASCADE is not enabled.
+        conversations = database.scalars(
+            select(ConversationRecord).where(ConversationRecord.user_id == user.id)
+        ).all()
+        for conversation in conversations:
+            database.delete(conversation)
+        database.delete(user)
+        database.commit()
+    except Exception as exc:
+        database.rollback()
+        logger.exception("ACCOUNT DELETION FAILED")
+        raise HTTPException(status_code=500, detail="Could not delete your account. Please try again.") from exc
+
+    logger.info("JULLIX ACCOUNT AND ASSOCIATED CONVERSATIONS DELETED")
+    return {"status": "success", "message": "Your account and saved cloud conversations have been deleted."}
 
 
 # ----------------------------- CONVERSATIONS -----------------------------
