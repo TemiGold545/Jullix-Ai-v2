@@ -72,6 +72,51 @@ function logout() {
   alert("You have been logged out. Guest mode is available.");
 }
 
+async function deleteMyAccount() {
+  if (!getToken()) {
+    alert("Please log in before requesting account deletion.");
+    return;
+  }
+
+  const password = prompt("For security, enter your JULLIX account password. It will only be sent to verify this deletion request.");
+  if (password === null) return;
+  if (!password) {
+    alert("A password is required to verify account deletion.");
+    return;
+  }
+
+  const confirmation = prompt("This permanently deletes your JULLIX account and saved cloud conversations. Type DELETE to continue.");
+  if (confirmation !== "DELETE") {
+    alert("Account deletion cancelled.");
+    return;
+  }
+
+  const button = $("deleteAccountBtn");
+  if (button) button.disabled = true;
+  try {
+    await apiRequest("/api/auth/account", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password })
+    });
+
+    localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(STORAGE_KEY);
+    history = [];
+    activeConversationId = null;
+    if (messagesEl) messagesEl.replaceChildren();
+    if (welcome) welcome.hidden = false;
+    renderConversationList();
+    updateAccountButton();
+    alert("Your JULLIX account and saved cloud conversations have been deleted.");
+  } catch (error) {
+    alert("Account deletion failed: " + error.message);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 async function readResponse(response) {
   const raw = await response.text();
   let data = {};
@@ -773,6 +818,14 @@ function createAccountUI() {
   document.body.appendChild(modal);
 
   let mode = "login";
+  const deleteButton = document.createElement("button");
+  deleteButton.id = "deleteAccountBtn";
+  deleteButton.type = "button";
+  deleteButton.className = "account-button";
+  deleteButton.textContent = "Delete account";
+  deleteButton.addEventListener("click", deleteMyAccount);
+  button.insertAdjacentElement("afterend", deleteButton);
+
   button.addEventListener("click", () => {
     if (getToken()) {
       if (confirm("Log out of your JULLIX account?")) logout();
@@ -840,6 +893,8 @@ function updateAccountButton() {
   button.textContent = getToken()
     ? `Account: ${user?.email || "Logged in"} (Log out)`
     : "Login / Sign up";
+  const deleteButton = $("deleteAccountBtn");
+  if (deleteButton) deleteButton.hidden = !getToken();
 }
 
 // ==========================================
