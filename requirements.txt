@@ -11,4 +11,7 @@ pwdlib[argon2]>=0.2,<1.0
 python-jose[cryptography]>=3.3,<4.0
 email-validator>=2.2,<3.0
 google-genai>=3.8.0
+reportlab>=4.2.0
+openpyxl>=3.1.5
+python-pptx>=1.0.2
 
