@@ -9,6 +9,8 @@ on:
       - "app.js"
       - "manifest.webmanifest"
       - "icon.svg"
+      - "resources/icon.svg"
+      - "resources/splash.svg"
       - "sw.js"
       - "package.json"
       - "capacitor.config.json"
@@ -58,6 +60,19 @@ jobs:
 
       - name: Create Android project
         run: npx cap add android
+
+      - name: Generate Android app icon and splash assets
+        run: |
+          npm install --no-save sharp @capacitor/assets
+          mkdir -p resources
+          node --input-type=module <<'NODE'
+          import sharp from 'sharp';
+          await sharp('resources/icon.svg').resize(1024, 1024).png().toFile('resources/icon.png');
+          await sharp('resources/splash.svg')
+            .resize(2732, 2732, { fit: 'contain', background: '#070b2b' })
+            .png().toFile('resources/splash.png');
+          NODE
+          npx capacitor-assets generate --android
 
       - name: Sync web app into Android project
         run: npx cap sync android
