@@ -17,7 +17,8 @@ from pypdf import PdfReader
 from docx import Document
 
 from fastapi import FastAPI, HTTPException, Request, Depends, Header
-from fastapi.responses import StreamingResponse
+from fastapi.responses import StreamingResponse, HTMLResponse
+from pathlib import Path
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -130,6 +131,22 @@ class ConversationCreateRequest(BaseModel):
 @app.get("/")
 async def root():
     return {"name": "JULLIX AI", "status": "running", "version": APP_VERSION}
+
+
+@app.get("/privacy-policy", response_class=HTMLResponse)
+async def privacy_policy():
+    page = Path(__file__).parent / "privacy-policy.html"
+    if not page.is_file():
+        raise HTTPException(status_code=404, detail="Privacy policy page not found.")
+    return HTMLResponse(page.read_text(encoding="utf-8"))
+
+
+@app.get("/delete-account", response_class=HTMLResponse)
+async def account_deletion_page():
+    page = Path(__file__).parent / "delete-account.html"
+    if not page.is_file():
+        raise HTTPException(status_code=404, detail="Account deletion page not found.")
+    return HTMLResponse(page.read_text(encoding="utf-8"))
 
 
 @app.get("/api/health")
