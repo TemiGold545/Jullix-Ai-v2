@@ -598,6 +598,92 @@ function showGeneratedImage(bubble, imageData, prompt) {
   bubble.classList.remove("pending");
 }
 
+
+// ==========================================
+// GENERATED FILES AND DOWNLOADS
+// ==========================================
+
+function detectRequestedFileFormat(text) {
+  const value = safeString(text).toLowerCase();
+  const asksForFile = /\b(create|make|generate|prepare|export|package|zip|download|send me|give me)\b/.test(value);
+  if (!asksForFile) return null;
+  if (/\b(zip|archive|package.*files)\b/.test(value)) return "zip";
+  if (/\b(pdf)\b/.test(value)) return "pdf";
+  if (/\b(word|docx|word document)\b/.test(value)) return "docx";
+  if (/\b(excel|spreadsheet|xlsx)\b/.test(value)) return "xlsx";
+  if (/\b(powerpoint|presentation|pptx|slides)\b/.test(value)) return "pptx";
+  if (/\b(csv)\b/.test(value)) return "csv";
+  if (/\b(json)\b/.test(value)) return "json";
+  if (/\b(html)\b/.test(value)) return "html";
+  if (/\b(css)\b/.test(value)) return "css";
+  if (/\b(javascript|\.js\b)/.test(value)) return "js";
+  if (/\b(python|\.py\b)/.test(value)) return "py";
+  if (/\b(markdown|\.md\b)/.test(value)) return "md";
+  if (/\b(text file|txt file)\b/.test(value)) return "txt";
+  return null;
+}
+
+function extractGeneratedCodeFiles(text) {
+  const files = [];
+  const pattern = /```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)```/g;
+  let match;
+  let index = 1;
+  const extensions = {
+    python: "py", py: "py", javascript: "js", js: "js",
+    html: "html", css: "css", json: "json", text: "txt",
+    txt: "txt", markdown: "md", md: "md"
+  };
+  while ((match = pattern.exec(safeString(text))) !== null) {
+    const language = (match[1] || "txt").toLowerCase();
+    files.push({
+      filename: `jullix-file-${index}.${extensions[language] || "txt"}`,
+      content: match[2].trim()
+    });
+    index += 1;
+  }
+  return files;
+}
+
+async function createAndShowDownload(bubble, format, assistantText, userText) {
+  const files = format === "zip" ? extractGeneratedCodeFiles(assistantText) : [];
+  const safeBase = (safeString(userText).match(/(?:named|called)\s+["']?([a-z0-9_-]+)/i)?.[1] || "jullix-created-file")
+    .replace(/[^a-z0-9_-]/gi, "-").slice(0, 60);
+  const response = await fetch(`${API_BASE}/api/files/create`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
+    },
+    body: JSON.stringify({
+      format,
+      filename: safeBase,
+      content: assistantText,
+      files
+    })
+  });
+  if (!response.ok) {
+    const error = await readResponse(response);
+    throw new Error(error.detail || "File creation failed.");
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("content-disposition") || "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match ? match[1] : `${safeBase}.${format}`;
+  const url = URL.createObjectURL(blob);
+  const wrapper = document.createElement("div");
+  wrapper.className = "generated-file-download";
+  const label = document.createElement("p");
+  label.textContent = `Your ${format.toUpperCase()} file is ready: ${filename}`;
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.textContent = `↓ Download ${filename}`;
+  link.className = "generated-image-download";
+  wrapper.append(label, link);
+  bubble.appendChild(wrapper);
+  bubble.classList.remove("pending");
+}
+
 // ==========================================
 // FILE ATTACHMENTS
 // ==========================================
@@ -795,6 +881,15 @@ if (form) {
         assistantReply = result.reply;
         pending.textContent = assistantReply;
         pending.classList.remove("pending");
+      }
+
+      const requestedFormat = filesToSend.length
+        ? null
+        : detectRequestedFileFormat(text);
+
+      if (requestedFormat && !imagePrompt) {
+        pending.textContent = assistantReply + "\\n\\nJULLIX is preparing your downloadable file...";
+        await createAndShowDownload(pending, requestedFormat, assistantReply, text);
       }
 
       history.push({
