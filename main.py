@@ -7,6 +7,9 @@ import asyncio
 import logging
 
 from io import BytesIO
+import csv
+import zipfile
+from fastapi.responses import StreamingResponse
 from datetime import datetime, timezone
 from typing import List, Literal
 
@@ -127,6 +130,22 @@ class ChatResponse(BaseModel):
 class ImageGenerationRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=2048)
 
+class GeneratedFileItem(BaseModel):
+    filename: str = Field(min_length=1, max_length=180)
+    content: str = Field(max_length=2_000_000)
+
+
+class FileCreateRequest(BaseModel):
+    format: Literal[
+        "zip", "pdf", "docx", "xlsx", "pptx",
+        "txt", "csv", "json", "html", "css",
+        "js", "py", "md"
+    ]
+    filename: str = Field(default="jullix-file", min_length=1, max_length=180)
+    content: str = Field(default="", max_length=2_000_000)
+    files: list[GeneratedFileItem] = Field(default_factory=list, max_length=30)
+
+
 
 # ==========================================
 # HEALTH CHECK
@@ -161,6 +180,8 @@ async def health():
         ),
         "web_search": True,
         "file_reading": True,
+        "file_creation": True,
+        "supported_file_formats": ["zip", "pdf", "docx", "xlsx", "pptx", "txt", "csv", "json", "html", "css", "js", "py", "md"],
         "image_input": True,
         "image_generation": bool(
             os.getenv("CLOUDFLARE_ACCOUNT_ID")
@@ -513,7 +534,8 @@ async def request_ai_provider(
     api_key,
     base_url,
     model,
-    messages
+    messages,
+    max_retries=0
 ):
     if not api_key:
         raise ValueError("Provider API key is missing.")
@@ -525,79 +547,83 @@ async def request_ai_provider(
         raise ValueError("Provider model ID is missing.")
 
     endpoint = f"{base_url.rstrip('/')}/chat/completions"
+    retryable_statuses = {408, 429, 500, 502, 503, 504}
+    retry_delays = (1, 2)
 
-    response = await client.post(
-        endpoint,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json"
-        },
-        json={
-            "model": model,
-            "messages": messages,
-            "temperature": 0.7
-        }
-    )
+    for attempt in range(max_retries + 1):
+        try:
+            response = await client.post(
+                endpoint,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json"
+                },
+                json={
+                    "model": model,
+                    "messages": messages,
+                    "temperature": 0.7
+                }
+            )
 
-    if response.is_error:
-        logger.error(
-            "AI PROVIDER ERROR: HTTP %s - %s",
-            response.status_code,
-            response.text[:2000]
-        )
-        response.raise_for_status()
+            if response.is_error:
+                logger.error(
+                    "AI PROVIDER ERROR: HTTP %s - %s",
+                    response.status_code,
+                    response.text[:2000]
+                )
 
-    data = response.json()
+                if (
+                    response.status_code in retryable_statuses
+                    and attempt < max_retries
+                ):
+                    delay = retry_delays[min(attempt, len(retry_delays) - 1)]
+                    logger.warning(
+                        "AI PROVIDER TEMPORARY HTTP %s. RETRY %s/%s IN %s SECOND(S).",
+                        response.status_code,
+                        attempt + 1,
+                        max_retries,
+                        delay
+                    )
+                    await asyncio.sleep(delay)
+                    continue
 
-    choices = data.get("choices", [])
+                response.raise_for_status()
 
-    if not choices:
-        raise ValueError("AI provider returned no choices.")
+            data = response.json()
+            choices = data.get("choices", [])
 
-    reply = choices[0].get("message", {}).get("content")
+            if not choices:
+                raise ValueError("AI provider returned no choices.")
 
-    if isinstance(reply, list):
-        reply = "".join(
-            part.get("text", "")
-            for part in reply
-            if isinstance(part, dict)
-        )
+            reply = choices[0].get("message", {}).get("content")
 
-    if not isinstance(reply, str) or not reply.strip():
-        raise ValueError("AI provider returned an empty response.")
+            if isinstance(reply, list):
+                reply = "".join(
+                    part.get("text", "")
+                    for part in reply
+                    if isinstance(part, dict)
+                )
 
-    return reply.strip()
+            if not isinstance(reply, str) or not reply.strip():
+                raise ValueError("AI provider returned an empty response.")
 
-    response = await client.post(
-        f"{base_url}/chat/completions",
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json"
-        },
-        json={
-            "model": model,
-            "messages": messages,
-            "temperature": 0.7
-        }
-    )
+            return reply.strip()
 
-    response.raise_for_status()
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            if attempt >= max_retries:
+                raise
 
-    data = response.json()
+            delay = retry_delays[min(attempt, len(retry_delays) - 1)]
+            logger.warning(
+                "AI PROVIDER CONNECTION ISSUE (%s). RETRY %s/%s IN %s SECOND(S).",
+                type(exc).__name__,
+                attempt + 1,
+                max_retries,
+                delay
+            )
+            await asyncio.sleep(delay)
 
-    reply = data["choices"][0]["message"]["content"]
-
-    if isinstance(reply, list):
-        reply = "".join(
-            part.get("text", "")
-            for part in reply
-            if isinstance(part, dict)
-        )
-
-    if not isinstance(reply, str) or not reply.strip():
-        raise ValueError("Empty AI response.")
-
-    return reply.strip()
+    raise RuntimeError("AI provider request failed after all retry attempts.")
 
 
 # ==========================================
@@ -845,7 +871,8 @@ Keep explanations age-appropriate.
                     api_key=GEMINI_API_KEY,
                     base_url=GEMINI_BASE_URL,
                     model=GEMINI_MODEL,
-                    messages=messages
+                    messages=messages,
+                    max_retries=2
                 )
 
                 logger.info(
@@ -896,6 +923,151 @@ Keep explanations age-appropriate.
             )
 
         return ChatResponse(reply=reply)
+
+
+
+# ==========================================
+# FILE CREATION AND DOWNLOADS
+# ==========================================
+
+def safe_download_name(name: str, fallback: str = "jullix-file") -> str:
+    name = os.path.basename((name or "").replace("\\", "/"))
+    name = re.sub(r"[^A-Za-z0-9._ -]", "_", name).strip(" .")
+    return (name[:150] or fallback)
+
+
+def plain_text_to_pdf(content: str) -> bytes:
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+    from reportlab.lib.units import mm
+    from xml.sax.saxutils import escape
+
+    output = BytesIO()
+    doc = SimpleDocTemplate(
+        output, pagesize=A4, rightMargin=18 * mm,
+        leftMargin=18 * mm, topMargin=18 * mm, bottomMargin=18 * mm
+    )
+    styles = getSampleStyleSheet()
+    story = []
+    for line in content.splitlines() or [""]:
+        story.append(Paragraph(escape(line) if line else " ", styles["BodyText"]))
+        story.append(Spacer(1, 3))
+    doc.build(story)
+    return output.getvalue()
+
+
+def create_file_bytes(payload: FileCreateRequest):
+    fmt = payload.format
+    filename = safe_download_name(payload.filename)
+    content = payload.content or ""
+
+    if fmt == "zip":
+        output = BytesIO()
+        items = payload.files or [
+            GeneratedFileItem(filename="JULLIX_response.txt", content=content)
+        ]
+        if len(items) > 30:
+            raise HTTPException(status_code=400, detail="A ZIP can contain at most 30 files.")
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+            for item in items:
+                archive.writestr(
+                    safe_download_name(item.filename, "file.txt"),
+                    item.content.encode("utf-8")
+                )
+        final_name = filename if filename.lower().endswith(".zip") else filename + ".zip"
+        return output.getvalue(), "application/zip", final_name
+
+    if fmt == "pdf":
+        data = plain_text_to_pdf(content)
+        media = "application/pdf"
+        extension = ".pdf"
+    elif fmt == "docx":
+        from docx import Document as WordDocument
+        document = WordDocument()
+        for line in content.splitlines():
+            document.add_paragraph(line)
+        output = BytesIO()
+        document.save(output)
+        data = output.getvalue()
+        media = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        extension = ".docx"
+    elif fmt == "xlsx":
+        from openpyxl import Workbook
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "JULLIX"
+        rows = list(csv.reader(content.splitlines())) if content.strip() else []
+        for row in rows or [[content]]:
+            sheet.append(row)
+        output = BytesIO()
+        workbook.save(output)
+        data = output.getvalue()
+        media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        extension = ".xlsx"
+    elif fmt == "pptx":
+        from pptx import Presentation
+        from pptx.util import Pt
+        presentation = Presentation()
+        lines = content.splitlines() or ["JULLIX AI"]
+        chunks = [lines[i:i + 8] for i in range(0, len(lines), 8)]
+        for page_no, chunk in enumerate(chunks, 1):
+            slide = presentation.slides.add_slide(presentation.slide_layouts[1])
+            slide.shapes.title.text = f"{filename} — {page_no}"
+            body = slide.placeholders[1].text_frame
+            body.clear()
+            for line_no, line in enumerate(chunk):
+                paragraph = body.paragraphs[0] if line_no == 0 else body.add_paragraph()
+                paragraph.text = line
+                paragraph.font.size = Pt(18)
+        output = BytesIO()
+        presentation.save(output)
+        data = output.getvalue()
+        media = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        extension = ".pptx"
+    else:
+        types = {
+            "txt": ("text/plain; charset=utf-8", ".txt"),
+            "csv": ("text/csv; charset=utf-8", ".csv"),
+            "json": ("application/json; charset=utf-8", ".json"),
+            "html": ("text/html; charset=utf-8", ".html"),
+            "css": ("text/css; charset=utf-8", ".css"),
+            "js": ("text/javascript; charset=utf-8", ".js"),
+            "py": ("text/x-python; charset=utf-8", ".py"),
+            "md": ("text/markdown; charset=utf-8", ".md")
+        }
+        media, extension = types[fmt]
+        data = content.encode("utf-8")
+
+    final_name = filename if filename.lower().endswith(extension) else filename + extension
+    return data, media, final_name
+
+
+@app.post("/api/files/create")
+async def create_downloadable_file(payload: FileCreateRequest):
+    try:
+        data, media_type, download_name = create_file_bytes(payload)
+        logger.info("JULLIX CREATED FILE: %s (%s bytes)", download_name, len(data))
+        return StreamingResponse(
+            BytesIO(data),
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{download_name}"',
+                "Content-Length": str(len(data)),
+                "Cache-Control": "no-store"
+            }
+        )
+    except HTTPException:
+        raise
+    except ImportError as exc:
+        logger.exception("FILE GENERATION DEPENDENCY MISSING")
+        raise HTTPException(
+            status_code=503,
+            detail="A document-generation package is missing. Check requirements.txt."
+        ) from exc
+    except Exception as exc:
+        logger.exception("JULLIX FILE CREATION FAILED")
+        raise HTTPException(status_code=500, detail="JULLIX could not create that file.") from exc
 
 
 # ==========================================
