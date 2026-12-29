@@ -42,7 +42,9 @@ frontend_origins = [
     "https://jullix-ai-v2-0-hp3t.onrender.com",
     "https://jullix-ai-v2-0.onrender.com",
     "http://localhost:5500",
-    "http://127.0.0.1:5500"
+    "http://127.0.0.1:5500",
+    "https://localhost",
+    "http://localhost"
 ]
 configured_origin = os.getenv("FRONTEND_ORIGIN", "").strip().rstrip("/")
 if configured_origin and configured_origin not in frontend_origins:
