@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#050a25"/><stop offset=".55" stop-color="#10165f"/><stop offset="1" stop-color="#27005e"/></linearGradient>
+ <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#bc45ff"/><stop offset=".5" stop-color="#5b8bff"/><stop offset="1" stop-color="#00eaff"/></linearGradient>
+ <linearGradient id="body" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#c9dcff"/><stop offset="1" stop-color="#6e8de3"/></linearGradient>
+ <radialGradient id="planet"><stop stop-color="#0cceff" stop-opacity=".5"/><stop offset="1" stop-color="#0cceff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="url(#bg)"/>
+<circle cx="540" cy="610" r="440" fill="url(#planet)"/>
+<g opacity=".22" stroke="#44dfff" stroke-width="3"><path d="M0 250H1080M0 1350H1080M140 0V1920M940 0V1920"/></g>
+<g transform="translate(0 120)">
+ <path d="M365 520Q270 555 250 700Q235 790 330 810H750Q845 790 830 700Q810 555 715 520Z" fill="url(#body)" stroke="#6deaff" stroke-width="12"/>
+ <rect x="285" y="155" width="510" height="390" rx="160" fill="url(#body)" stroke="#b5f7ff" stroke-width="15"/>
+ <rect x="335" y="215" width="410" height="270" rx="110" fill="#07122f" stroke="#4ccfff" stroke-width="10"/>
+ <path d="M425 340q38-60 80 0M575 340q38-60 80 0" fill="none" stroke="#00eaff" stroke-width="24" stroke-linecap="round"/>
+ <path d="M485 405q65 55 125 0" fill="none" stroke="#00eaff" stroke-width="21" stroke-linecap="round"/>
+ <circle cx="260" cy="355" r="72" fill="#182b72" stroke="#38dfff" stroke-width="16"/>
+ <circle cx="260" cy="355" r="38" fill="none" stroke="#8df4ff" stroke-width="12"/>
+ <path d="M260 282v-60" stroke="#53eaff" stroke-width="14" stroke-linecap="round"/><circle cx="260" cy="200" r="18" fill="#53eaff"/>
+ <path d="M425 535h230l55 180H370Z" fill="url(#body)" stroke="#75eaff" stroke-width="10"/>
+ <text x="540" y="690" font-family="Arial,sans-serif" font-size="150" font-weight="900" text-anchor="middle" fill="#3623c9">J</text>
+</g>
+<text x="540" y="1135" font-family="Arial,sans-serif" font-size="116" font-weight="900" text-anchor="middle" fill="#fff" letter-spacing="3">JULLIX</text>
+<text x="540" y="1260" font-family="Arial,sans-serif" font-size="132" font-weight="900" text-anchor="middle" fill="#00eaff">AI</text>
+<path d="M230 1300Q540 1410 850 1290" fill="none" stroke="url(#edge)" stroke-width="16" stroke-linecap="round"/>
+<text x="540" y="1430" font-family="Arial,sans-serif" font-size="42" font-weight="600" text-anchor="middle" fill="#eaf4ff">Everything AI. One Destination.</text>
+<g fill="none" stroke="#45e5ff" stroke-width="8" stroke-linecap="round"><path d="M285 1585h95q25 0 25 25v45q0 25-25 25h-45l-35 28v-28h-15q-25 0-25-25v-45q0-25 25-25Z"/><rect x="495" y="1585" width="90" height="90" rx="12"/><path d="m510 1655 25-28 18 17 18-25 18 36"/><path d="m735 1600-45 38 45 38M785 1600l45 38-45 38M775 1588l-30 100"/></g>
+<text x="540" y="1800" font-family="Arial,sans-serif" font-size="32" text-anchor="middle" fill="#cceeff">Your AI assistant, all in one place</text>
+</svg>
