@@ -1,0 +1,8 @@
+{
+  "appId": "com.jullixai.app",
+  "appName": "JULLIX AI",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
