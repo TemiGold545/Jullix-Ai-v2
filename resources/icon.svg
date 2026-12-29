@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#080d35"/><stop offset=".55" stop-color="#111a78"/><stop offset="1" stop-color="#26005f"/></linearGradient>
+ <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#c04cff"/><stop offset=".5" stop-color="#5d8cff"/><stop offset="1" stop-color="#00eaff"/></linearGradient>
+ <linearGradient id="body" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset=".55" stop-color="#c9dcff"/><stop offset="1" stop-color="#6e8de3"/></linearGradient>
+ <filter id="glow"><feGaussianBlur stdDeviation="18" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="1024" height="1024" rx="220" fill="url(#bg)"/>
+<rect x="22" y="22" width="980" height="980" rx="205" fill="none" stroke="url(#edge)" stroke-width="18"/>
+<g opacity=".35" stroke="#28dfff" stroke-width="9" fill="none"><path d="M75 270h125l70 70h75M950 280H830l-55 55h-65M75 770h120l65-65h75M950 760H830l-60-60h-65"/></g>
+<g filter="url(#glow)">
+ <path d="M315 600Q260 620 240 720Q225 790 300 805H720Q790 790 775 720Q755 620 700 600Z" fill="url(#body)" stroke="#6deaff" stroke-width="10"/>
+ <rect x="270" y="235" width="484" height="365" rx="150" fill="url(#body)" stroke="#b5f7ff" stroke-width="14"/>
+ <rect x="315" y="290" width="395" height="245" rx="105" fill="#07122f" stroke="#4ccfff" stroke-width="10"/>
+ <path d="M405 405q35-55 75 0M550 405q35-55 75 0" fill="none" stroke="#00eaff" stroke-width="22" stroke-linecap="round"/>
+ <path d="M465 455q65 55 125 0" fill="none" stroke="#00eaff" stroke-width="20" stroke-linecap="round"/>
+ <circle cx="245" cy="410" r="70" fill="#182b72" stroke="#38dfff" stroke-width="16"/>
+ <circle cx="245" cy="410" r="38" fill="none" stroke="#8df4ff" stroke-width="12"/>
+ <path d="M245 338v-55" stroke="#53eaff" stroke-width="14" stroke-linecap="round"/><circle cx="245" cy="270" r="18" fill="#53eaff"/>
+ <path d="M420 605h180l45 135H375Z" fill="url(#body)" stroke="#75eaff" stroke-width="9"/>
+ <text x="510" y="720" font-family="Arial,sans-serif" font-size="115" font-weight="900" text-anchor="middle" fill="#3623c9">J</text>
+</g>
+<path d="M135 855Q400 960 850 830" fill="none" stroke="url(#edge)" stroke-width="22" stroke-linecap="round"/>
+</svg>
