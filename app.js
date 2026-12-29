@@ -763,6 +763,11 @@ function createAccountUI() {
       <p id="authError" role="alert"></p>
       <button type="button" id="authSwitch">Create a new account</button>
       <p>You can also continue using JULLIX as a guest.</p>
+      <p class="account-legal-links">
+        <a href="https://jullix-ai-v2-0-hp3t.onrender.com/privacy-policy" target="_blank" rel="noopener">Privacy Policy</a>
+        ·
+        <a href="https://jullix-ai-v2-0-hp3t.onrender.com/delete-account" target="_blank" rel="noopener">Request account deletion</a>
+      </p>
     </div>
   `;
   document.body.appendChild(modal);
