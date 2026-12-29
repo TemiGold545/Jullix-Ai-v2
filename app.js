@@ -98,9 +98,7 @@ async function apiRequest(path, options = {}) {
   const headers = new Headers(options.headers || {});
   const token = getToken();
 
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -116,9 +114,7 @@ async function apiRequest(path, options = {}) {
 
 function getSavedConversations() {
   try {
-    const saved = JSON.parse(
-      localStorage.getItem(STORAGE_KEY) || "[]"
-    );
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
     return Array.isArray(saved) ? saved : [];
   } catch {
     return [];
@@ -129,14 +125,10 @@ function saveCurrentConversation() {
   if (!history.length) return;
 
   const conversations = getSavedConversations();
-
-  let conversation = conversations.find(
-    item => item.id === activeConversationId
-  );
+  let conversation = conversations.find(item => item.id === activeConversationId);
 
   if (!conversation) {
     activeConversationId = makeId();
-
     conversation = {
       id: activeConversationId,
       serverId: null,
@@ -144,7 +136,6 @@ function saveCurrentConversation() {
       messages: [],
       updatedAt: Date.now()
     };
-
     conversations.unshift(conversation);
   }
 
@@ -153,10 +144,7 @@ function saveCurrentConversation() {
     content: safeString(message.content)
   }));
 
-  const firstMessage = history.find(
-    message => message.role === "user"
-  );
-
+  const firstMessage = history.find(message => message.role === "user");
   if (firstMessage) {
     conversation.title =
       firstMessage.content.slice(0, 38) +
@@ -164,14 +152,8 @@ function saveCurrentConversation() {
   }
 
   conversation.updatedAt = Date.now();
-
   conversations.sort((a, b) => b.updatedAt - a.updatedAt);
-
-  localStorage.setItem(
-    STORAGE_KEY,
-    JSON.stringify(conversations)
-  );
-
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
   renderConversationList();
 
   if (getToken()) {
@@ -181,9 +163,6 @@ function saveCurrentConversation() {
   }
 }
 
-// Serialize cloud saves per local conversation. This prevents two quick
-// saves (for example, after the user message and after the AI reply) from
-// both creating separate server conversations.
 const conversationSyncQueues = new Map();
 
 function syncConversation(conversation) {
@@ -194,12 +173,7 @@ function syncConversation(conversation) {
 
   const next = previous.catch(() => {}).then(async () => {
     if (!getToken()) return;
-
-    // Always send the newest locally saved version, not an old snapshot.
-    const latest = getSavedConversations().find(
-      item => item.id === localId
-    );
-
+    const latest = getSavedConversations().find(item => item.id === localId);
     if (!latest) return;
 
     const payload = {
@@ -208,7 +182,6 @@ function syncConversation(conversation) {
     };
 
     let result;
-
     if (latest.serverId) {
       result = await apiRequest(
         `/api/conversations/${encodeURIComponent(latest.serverId)}`,
@@ -227,16 +200,11 @@ function syncConversation(conversation) {
     }
 
     const saved = result.conversation || result;
-
     if (saved.id) {
       latest.serverId = saved.id;
       conversation.serverId = saved.id;
-
       const conversations = getSavedConversations();
-      const index = conversations.findIndex(
-        item => item.id === localId
-      );
-
+      const index = conversations.findIndex(item => item.id === localId);
       if (index !== -1) {
         conversations[index].serverId = saved.id;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(conversations));
@@ -245,39 +213,25 @@ function syncConversation(conversation) {
   });
 
   conversationSyncQueues.set(localId, next);
-
   next.finally(() => {
     if (conversationSyncQueues.get(localId) === next) {
       conversationSyncQueues.delete(localId);
     }
   }).catch(() => {});
-
   return next;
 }
 
 async function loadCloudConversations() {
   if (!getToken()) return;
-
   const result = await apiRequest("/api/conversations");
-
-  const cloudItems = Array.isArray(result)
-    ? result
-    : result.conversations || [];
-
+  const cloudItems = Array.isArray(result) ? result : result.conversations || [];
   const localItems = getSavedConversations();
 
   for (const item of cloudItems) {
     const existing = localItems.find(
       chat => chat.serverId === item.id || chat.id === item.id
     );
-
-    const cloudMessages = Array.isArray(item.messages)
-      ? item.messages
-      : [];
-
-    // Do not replace a non-empty local conversation with an empty cloud
-    // response. This protects locally available messages from being erased
-    // by an incomplete or damaged server record.
+    const cloudMessages = Array.isArray(item.messages) ? item.messages : [];
     const keepLocalMessages =
       existing &&
       Array.isArray(existing.messages) &&
@@ -294,24 +248,18 @@ async function loadCloudConversations() {
         : (existing?.updatedAt || Date.now())
     };
 
-    if (existing) {
-      Object.assign(existing, mapped);
-    } else {
-      localItems.push(mapped);
-    }
+    if (existing) Object.assign(existing, mapped);
+    else localItems.push(mapped);
   }
 
   localItems.sort((a, b) => b.updatedAt - a.updatedAt);
-
   localStorage.setItem(STORAGE_KEY, JSON.stringify(localItems));
   renderConversationList();
 }
 
 function renderConversationList() {
   if (!chatHistoryEl) return;
-
   chatHistoryEl.replaceChildren();
-
   const conversations = getSavedConversations();
 
   if (!conversations.length) {
@@ -330,24 +278,15 @@ function renderConversationList() {
     openButton.type = "button";
     openButton.className = "history-open";
     openButton.textContent = conversation.title || "New Chat";
-
-    if (conversation.id === activeConversationId) {
-      openButton.classList.add("active");
-    }
-
-    openButton.addEventListener("click", () => {
-      openConversation(conversation.id);
-    });
+    if (conversation.id === activeConversationId) openButton.classList.add("active");
+    openButton.addEventListener("click", () => openConversation(conversation.id));
 
     const deleteButton = document.createElement("button");
     deleteButton.type = "button";
     deleteButton.className = "history-delete";
     deleteButton.textContent = "×";
     deleteButton.title = "Delete conversation";
-
-    deleteButton.addEventListener("click", () => {
-      deleteConversation(conversation.id);
-    });
+    deleteButton.addEventListener("click", () => deleteConversation(conversation.id));
 
     item.append(openButton, deleteButton);
     chatHistoryEl.appendChild(item);
@@ -355,10 +294,7 @@ function renderConversationList() {
 }
 
 function openConversation(id) {
-  const conversation = getSavedConversations().find(
-    item => item.id === id
-  );
-
+  const conversation = getSavedConversations().find(item => item.id === id);
   if (!conversation) return;
 
   activeConversationId = conversation.id;
@@ -371,23 +307,15 @@ function openConversation(id) {
 
   clearSelectedFiles();
   messagesEl.replaceChildren();
-
-  history.forEach(message => {
-    addMessage(message.role, message.content);
-  });
-
+  history.forEach(message => addMessage(message.role, message.content));
   welcome.hidden = history.length > 0;
   messagesEl.classList.toggle("visible", history.length > 0);
-
   renderConversationList();
   closeMenu();
 }
 
 async function deleteConversation(id) {
-  const conversation = getSavedConversations().find(
-    item => item.id === id
-  );
-
+  const conversation = getSavedConversations().find(item => item.id === id);
   if (!conversation) return;
 
   if (conversation.serverId && getToken()) {
@@ -402,36 +330,25 @@ async function deleteConversation(id) {
     }
   }
 
-  const remaining = getSavedConversations().filter(
-    item => item.id !== id
-  );
-
+  const remaining = getSavedConversations().filter(item => item.id !== id);
   localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
-
-  if (activeConversationId === id) {
-    startNewChat();
-  } else {
-    renderConversationList();
-  }
+  if (activeConversationId === id) startNewChat();
+  else renderConversationList();
 }
 
 function startNewChat() {
   history = [];
   activeConversationId = null;
-
   messagesEl.replaceChildren();
   messagesEl.classList.remove("visible");
-
   welcome.hidden = false;
   input.value = "";
   input.style.height = "auto";
-
   clearSelectedFiles();
   renderConversationList();
 }
 
 const newChatButton = $("newChat");
-
 if (newChatButton) {
   newChatButton.type = "button";
   newChatButton.addEventListener("click", startNewChat);
@@ -447,118 +364,60 @@ function addMessage(role, content, pending = false) {
 
   const row = document.createElement("div");
   row.className = `message ${role}`;
-
   const avatar = document.createElement("div");
   avatar.className = "message-avatar";
   avatar.textContent = role === "assistant" ? "J" : "Y";
 
   const bubble = document.createElement("div");
-  bubble.className =
-    "message-content" + (pending ? " pending" : "");
-
+  bubble.className = "message-content" + (pending ? " pending" : "");
   bubble.textContent = safeString(content);
-
   row.append(avatar, bubble);
   messagesEl.appendChild(row);
-
   messagesEl.scrollTop = messagesEl.scrollHeight;
-
   return bubble;
 }
 
 // ==========================================
 // IMAGE GENERATION
 // ==========================================
+
 function extractImagePrompt(text) {
   const cleaned = safeString(text)
     .trim()
     .replace(/\s+/g, " ")
     .replace(/[.!?]+$/, "")
     .trim();
-
   if (!cleaned) return null;
 
   const imageWords =
     "(?:image|images|picture|pictures|photo|photos|photograph|photographs|illustration|illustrations|artwork|drawing|drawings|painting|paintings|poster|posters|logo|logos|graphic|graphics|portrait|portraits|wallpaper|wallpapers|visual|banner|icon|thumbnail|avatar)";
-
   const actions =
     "(?:generate|create|make|draw|design|render|illustrate|paint|sketch|visualize|visualise|depict|produce|craft)";
-
   const subject = "(.+?)";
 
   const patterns = [
-    // Generate an image of a cat.
-    new RegExp(
-      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about|with)\\s+${subject}$`,
-      "i"
-    ),
-
-    // Generate a cat image.
-    new RegExp(
-      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${subject}\\s+${imageWords}$`,
-      "i"
-    ),
-
-    // Generate a picture of a cat.
-    new RegExp(
-      `^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+${subject}$`,
-      "i"
-    ),
-
-    // Can you create an image...
-    new RegExp(
-      `^(?:can|could|would)\\s+you\\s+(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
-      "i"
-    ),
-
-    // I want you to create an image...
-    new RegExp(
-      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:you\\s+to\\s+)?(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
-      "i"
-    ),
-
-    // I want a picture of a cat.
-    new RegExp(
-      `^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:to\\s+see\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about)\\s+${subject}$`,
-      "i"
-    ),
-
-    // Show me a picture of a cat.
-    new RegExp(
-      `^(?:please\\s+)?(?:show|display|produce)\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring)\\s+${subject}$`,
-      "i"
-    ),
-
-    // Visualize a futuristic city.
-    new RegExp(
-      `^(?:please\\s+)?(?:visualize|visualise|depict|sketch)\\s+${subject}$`,
-      "i"
-    ),
-
-    // I would love to see a picture of...
-    new RegExp(
-      `^(?:i would love|i'd love|i would like|i'd like)\\s+to see\\s+(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`,
-      "i"
-    )
+    new RegExp(`^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about|with)\\s+${subject}$`, "i"),
+    new RegExp(`^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${subject}\\s+${imageWords}$`, "i"),
+    new RegExp(`^(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+${subject}$`, "i"),
+    new RegExp(`^(?:can|could|would)\\s+you\\s+(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`, "i"),
+    new RegExp(`^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:you\\s+to\\s+)?(?:please\\s+)?${actions}\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`, "i"),
+    new RegExp(`^(?:i\\s+)?(?:want|need|would like|wish)\\s+(?:to\\s+see\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring|about)\\s+${subject}$`, "i"),
+    new RegExp(`^(?:please\\s+)?(?:show|display|produce)\\s+(?:me\\s+)?(?:an?\\s+)?${imageWords}\\s+(?:of|showing|featuring)\\s+${subject}$`, "i"),
+    new RegExp(`^(?:please\\s+)?(?:visualize|visualise|depict|sketch)\\s+${subject}$`, "i"),
+    new RegExp(`^(?:i would love|i'd love|i would like|i'd like)\\s+to see\\s+(?:an?\\s+)?${imageWords}\\s+(?:of\\s+)?${subject}$`, "i")
   ];
 
   for (const pattern of patterns) {
     const match = cleaned.match(pattern);
-
     if (match && match[1]) {
       const prompt = match[1]
         .trim()
         .replace(/^(?:of|about|showing|featuring|with)\s+/i, "")
         .replace(/\s+please$/i, "")
         .trim();
-
-      if (prompt.length >= 2) {
-        return prompt;
-      }
-
+      if (prompt.length >= 2) return prompt;
     }
   }
-
   return null;
 }
 
@@ -571,15 +430,12 @@ async function requestGeneratedImage(prompt) {
 }
 
 function showGeneratedImage(bubble, imageData, prompt) {
-  if (!imageData) {
-    throw new Error("No image was returned.");
-  }
+  if (!imageData) throw new Error("No image was returned.");
 
   const image = document.createElement("img");
   image.className = "generated-image";
   image.alt = prompt || "Generated image";
   image.loading = "lazy";
-
   image.src = imageData.startsWith("data:")
     ? imageData
     : `data:image/png;base64,${imageData}`;
@@ -598,15 +454,16 @@ function showGeneratedImage(bubble, imageData, prompt) {
   bubble.classList.remove("pending");
 }
 
-
 // ==========================================
 // GENERATED FILES AND DOWNLOADS
 // ==========================================
 
 function detectRequestedFileFormat(text) {
   const value = safeString(text).toLowerCase();
-  const asksForFile = /\b(create|make|generate|prepare|export|package|zip|download|send me|give me)\b/.test(value);
+  const asksForFile =
+    /\b(create|make|generate|prepare|export|package|zip|download|send me|give me)\b/.test(value);
   if (!asksForFile) return null;
+
   if (/\b(zip|archive|package.*files)\b/.test(value)) return "zip";
   if (/\b(pdf)\b/.test(value)) return "pdf";
   if (/\b(word|docx|word document)\b/.test(value)) return "docx";
@@ -623,31 +480,19 @@ function detectRequestedFileFormat(text) {
   return null;
 }
 
-function extractGeneratedCodeFiles(text) {
-  const files = [];
-  const pattern = /```([a-zA-Z0-9_-]*)\s*\n([\s\S]*?)```/g;
-  let match;
-  let index = 1;
-  const extensions = {
-    python: "py", py: "py", javascript: "js", js: "js",
-    html: "html", css: "css", json: "json", text: "txt",
-    txt: "txt", markdown: "md", md: "md"
-  };
-  while ((match = pattern.exec(safeString(text))) !== null) {
-    const language = (match[1] || "txt").toLowerCase();
-    files.push({
-      filename: `jullix-file-${index}.${extensions[language] || "txt"}`,
-      content: match[2].trim()
-    });
-    index += 1;
-  }
-  return files;
+function getRequestedFileName(userText, format) {
+  const named = safeString(userText).match(
+    /(?:named|called|titled)\s+["']?([^"'\n,.!?]+)["']?/i
+  );
+  const raw = (named?.[1] || "jullix-created-file")
+    .trim()
+    .replace(/\.[a-z0-9]{1,6}$/i, "");
+  const safe = raw.replace(/[^a-z0-9_-]/gi, "-").replace(/-+/g, "-").slice(0, 60);
+  return safe || `jullix-created-file`;
 }
 
-async function createAndShowDownload(bubble, format, assistantText, userText) {
-  const files = format === "zip" ? extractGeneratedCodeFiles(assistantText) : [];
-  const safeBase = (safeString(userText).match(/(?:named|called)\s+["']?([a-z0-9_-]+)/i)?.[1] || "jullix-created-file")
-    .replace(/[^a-z0-9_-]/gi, "-").slice(0, 60);
+async function createAndShowDownload(bubble, format, userText) {
+  const safeBase = getRequestedFileName(userText, format);
   const response = await fetch(`${API_BASE}/api/files/create`, {
     method: "POST",
     headers: {
@@ -657,31 +502,42 @@ async function createAndShowDownload(bubble, format, assistantText, userText) {
     body: JSON.stringify({
       format,
       filename: safeBase,
-      content: assistantText,
-      files
+      prompt: userText,
+      content: "",
+      files: []
     })
   });
+
   if (!response.ok) {
-    const error = await readResponse(response);
-    throw new Error(error.detail || "File creation failed.");
+    await readResponse(response);
+    throw new Error("JULLIX could not prepare the requested file.");
   }
+
   const blob = await response.blob();
+  if (!blob.size) throw new Error("The server returned an empty file.");
+
   const disposition = response.headers.get("content-disposition") || "";
   const match = disposition.match(/filename="?([^";]+)"?/i);
   const filename = match ? match[1] : `${safeBase}.${format}`;
   const url = URL.createObjectURL(blob);
+
   const wrapper = document.createElement("div");
   wrapper.className = "generated-file-download";
+
   const label = document.createElement("p");
   label.textContent = `Your ${format.toUpperCase()} file is ready: ${filename}`;
+
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
   link.textContent = `↓ Download ${filename}`;
   link.className = "generated-image-download";
+
   wrapper.append(label, link);
-  bubble.appendChild(wrapper);
+  bubble.replaceChildren(wrapper);
   bubble.classList.remove("pending");
+
+  return `Your ${format.toUpperCase()} file is ready: ${filename}`;
 }
 
 // ==========================================
@@ -690,24 +546,20 @@ async function createAndShowDownload(bubble, format, assistantText, userText) {
 
 function renderSelectedFiles() {
   if (!attachmentPreview) return;
-
   attachmentPreview.replaceChildren();
   attachmentPreview.hidden = selectedFiles.length === 0;
 
   selectedFiles.forEach((file, index) => {
     const item = document.createElement("div");
     item.className = "attachment-item";
-
     const info = document.createElement("span");
     info.className = "attachment-info";
-    info.textContent =
-      `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+    info.textContent = `${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
 
     const remove = document.createElement("button");
     remove.type = "button";
     remove.textContent = "×";
     remove.className = "attachment-remove";
-
     remove.addEventListener("click", () => {
       selectedFiles.splice(index, 1);
       renderSelectedFiles();
@@ -728,29 +580,23 @@ if (fileInput) {
   fileInput.addEventListener("change", () => {
     for (const file of Array.from(fileInput.files || [])) {
       const extension = file.name.split(".").pop().toLowerCase();
-
       if (!ALLOWED_EXTENSIONS.includes(extension)) {
         alert("Unsupported file type: " + file.name);
         continue;
       }
-
       if (file.size > MAX_FILE_SIZE) {
         alert(file.name + " exceeds the 10 MB limit.");
         continue;
       }
-
       if (selectedFiles.length >= MAX_FILES) {
         alert("You can attach a maximum of 5 files.");
         break;
       }
-
       const duplicate = selectedFiles.some(
         item => item.name === file.name && item.size === file.size
       );
-
       if (!duplicate) selectedFiles.push(file);
     }
-
     renderSelectedFiles();
     fileInput.value = "";
   });
@@ -766,8 +612,6 @@ if (input) {
     input.style.height = Math.min(input.scrollHeight, 160) + "px";
   });
 
-  // Enter sends the message.
-  // Shift + Enter inserts a new line.
   input.addEventListener("keydown", event => {
     if (
       event.key === "Enter" &&
@@ -775,13 +619,9 @@ if (input) {
       !event.isComposing
     ) {
       event.preventDefault();
-
       if (form && !sendBtn?.disabled) {
-        if (sendBtn) {
-          form.requestSubmit(sendBtn);
-        } else {
-          form.requestSubmit();
-        }
+        if (sendBtn) form.requestSubmit(sendBtn);
+        else form.requestSubmit();
       }
     }
   });
@@ -790,14 +630,10 @@ if (input) {
 if (form) {
   form.addEventListener("submit", async event => {
     event.preventDefault();
-
     const text = input.value.trim();
-
-    // Only files selected for this message are sent.
     const filesToSend = [...selectedFiles];
 
     if (sendBtn?.disabled || (!text && !filesToSend.length)) return;
-
     if (!text) {
       alert("Please type a question about your attached files.");
       return;
@@ -805,51 +641,49 @@ if (form) {
 
     input.value = "";
     input.style.height = "auto";
-
     history.push({ role: "user", content: text });
     addMessage("user", text);
     saveCurrentConversation();
 
     if (sendBtn) sendBtn.disabled = true;
 
+    const requestedFormat = filesToSend.length ? null : detectRequestedFileFormat(text);
     const pending = addMessage(
       "assistant",
-      filesToSend.length
-        ? "JULLIX is reading your files..."
-        : "JULLIX is thinking...",
+      requestedFormat
+        ? "JULLIX is preparing your downloadable file..."
+        : filesToSend.length
+          ? "JULLIX is reading your files..."
+          : "JULLIX is thinking...",
       true
     );
 
     try {
-      const imagePrompt = filesToSend.length
-        ? null
-        : extractImagePrompt(text);
-
+      const imagePrompt = filesToSend.length ? null : extractImagePrompt(text);
       let assistantReply;
 
       if (imagePrompt) {
         pending.textContent = "JULLIX is creating your image...";
-
         const result = await requestGeneratedImage(imagePrompt);
-
         if (!result.image_data) {
           throw new Error(result.detail || "Image generation failed.");
         }
-
         showGeneratedImage(pending, result.image_data, imagePrompt);
         assistantReply = `[Image generated: ${imagePrompt}]`;
 
+      } else if (requestedFormat) {
+        // Do not ask chat AI first: the file endpoint generates the real file body
+        // from the original prompt and returns the finished download.
+        assistantReply = await createAndShowDownload(
+          pending, requestedFormat, text
+        );
+
       } else {
         let response;
-
         if (filesToSend.length) {
           const data = new FormData();
-
           data.append("messages", JSON.stringify({ messages: history }));
-
-          filesToSend.forEach(file => {
-            data.append("files", file, file.name);
-          });
+          filesToSend.forEach(file => data.append("files", file, file.name));
 
           response = await fetch(`${API_BASE}/api/chat`, {
             method: "POST",
@@ -858,60 +692,34 @@ if (form) {
               : {},
             body: data
           });
-
         } else {
           response = await fetch(`${API_BASE}/api/chat`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              ...(getToken()
-                ? { Authorization: `Bearer ${getToken()}` }
-                : {})
+              ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {})
             },
             body: JSON.stringify({ messages: history })
           });
         }
 
         const result = await readResponse(response);
-
         if (!result.reply || typeof result.reply !== "string") {
           throw new Error("The AI returned an empty response.");
         }
-
         assistantReply = result.reply;
         pending.textContent = assistantReply;
         pending.classList.remove("pending");
       }
 
-      const requestedFormat = filesToSend.length
-        ? null
-        : detectRequestedFileFormat(text);
-
-      if (requestedFormat && !imagePrompt) {
-        pending.textContent = assistantReply + "\\n\\nJULLIX is preparing your downloadable file...";
-        await createAndShowDownload(pending, requestedFormat, assistantReply, text);
-      }
-
-      history.push({
-        role: "assistant",
-        content: assistantReply
-      });
-
-      // Clear attachments after successful sending.
-      // They will not be attached to the next message.
+      history.push({ role: "assistant", content: assistantReply });
       clearSelectedFiles();
-
       saveCurrentConversation();
 
     } catch (error) {
       console.error("JULLIX error:", error);
-
-      pending.textContent =
-        "JULLIX could not complete your request: " + error.message;
-
+      pending.textContent = "JULLIX could not complete your request: " + error.message;
       pending.classList.remove("pending");
-
-      // Remove the failed user message from saved chat history.
       history.pop();
       saveCurrentConversation();
 
@@ -928,14 +736,12 @@ if (form) {
 
 function createAccountUI() {
   let button = $("accountBtn");
-
   if (!button) {
     button = document.createElement("button");
     button.id = "accountBtn";
     button.type = "button";
     button.className = "account-button";
     button.textContent = "Login / Sign up";
-
     const parent = sidebar || document.body;
     parent.appendChild(button);
   }
@@ -944,7 +750,6 @@ function createAccountUI() {
   modal.id = "authModal";
   modal.className = "auth-modal";
   modal.hidden = true;
-
   modal.innerHTML = `
     <div class="auth-card">
       <button type="button" id="authClose" aria-label="Close">×</button>
@@ -960,11 +765,9 @@ function createAccountUI() {
       <p>You can also continue using JULLIX as a guest.</p>
     </div>
   `;
-
   document.body.appendChild(modal);
 
   let mode = "login";
-
   button.addEventListener("click", () => {
     if (getToken()) {
       if (confirm("Log out of your JULLIX account?")) logout();
@@ -973,35 +776,25 @@ function createAccountUI() {
     }
   });
 
-  $("authClose").addEventListener("click", () => {
-    modal.hidden = true;
-  });
-
+  $("authClose").addEventListener("click", () => { modal.hidden = true; });
   modal.addEventListener("click", event => {
     if (event.target === modal) modal.hidden = true;
   });
 
   $("authSwitch").addEventListener("click", () => {
     mode = mode === "login" ? "register" : "login";
-
     $("authTitle").textContent =
       mode === "login" ? "Login to JULLIX" : "Create your JULLIX account";
-
-    $("authSubmit").textContent =
-      mode === "login" ? "Login" : "Register";
-
+    $("authSubmit").textContent = mode === "login" ? "Login" : "Register";
     $("authSwitch").textContent =
       mode === "login" ? "Create a new account" : "I already have an account";
-
     $("authError").textContent = "";
   });
 
   $("authForm").addEventListener("submit", async event => {
     event.preventDefault();
-
     const email = $("authEmail").value.trim();
     const password = $("authPassword").value;
-
     $("authSubmit").disabled = true;
     $("authError").textContent = "Please wait...";
 
@@ -1014,24 +807,17 @@ function createAccountUI() {
           body: JSON.stringify({ email, password })
         }
       );
-
       if (!result.access_token) {
         throw new Error("The server did not return an access token.");
       }
-
       setAccount(result.access_token, result.user || { email });
-
       modal.hidden = true;
       $("authPassword").value = "";
-
       alert("Welcome to JULLIX! Your account is ready.");
-
       if (confirm("Would you like to load your saved online conversations?")) {
         await loadCloudConversations();
       }
-
       renderConversationList();
-
     } catch (error) {
       $("authError").textContent = error.message;
     } finally {
@@ -1045,9 +831,7 @@ function createAccountUI() {
 function updateAccountButton() {
   const button = $("accountBtn");
   if (!button) return;
-
   const user = getUser();
-
   button.textContent = getToken()
     ? `Account: ${user?.email || "Logged in"} (Log out)`
     : "Login / Sign up";
@@ -1058,7 +842,6 @@ function updateAccountButton() {
 // ==========================================
 
 const menuButton = $("menuBtn");
-
 if (menuButton) {
   menuButton.addEventListener("click", () => {
     sidebar?.classList.add("open");
@@ -1081,7 +864,6 @@ document.querySelectorAll(".suggestion").forEach(button => {
   });
 });
 
-// Keep JULLIX chat-focused.
 document.querySelectorAll(".tool").forEach(button => {
   button.hidden = true;
 });
@@ -1093,18 +875,13 @@ document.querySelectorAll(".tool").forEach(button => {
 window.addEventListener("beforeinstallprompt", event => {
   event.preventDefault();
   deferredInstall = event;
-
   const button = $("installBtn");
   if (!button) return;
-
   button.hidden = false;
-
   button.addEventListener("click", async () => {
     if (!deferredInstall) return;
-
     deferredInstall.prompt();
     await deferredInstall.userChoice;
-
     deferredInstall = null;
     button.hidden = true;
   }, { once: true });
