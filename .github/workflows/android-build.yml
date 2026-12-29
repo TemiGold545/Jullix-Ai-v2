@@ -9,6 +9,7 @@ on:
       - "app.js"
       - "manifest.webmanifest"
       - "icon.svg"
+      - "sw.js"
       - "package.json"
       - "capacitor.config.json"
       - ".github/workflows/android-build.yml"
@@ -43,7 +44,7 @@ jobs:
       - name: Prepare JULLIX web files
         run: |
           mkdir -p www
-          cp index.html styles.css app.js manifest.webmanifest icon.svg www/
+          cp index.html styles.css app.js manifest.webmanifest icon.svg sw.js www/
 
       - name: Create Android project
         run: npx cap add android
